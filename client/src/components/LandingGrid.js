@@ -18,6 +18,7 @@ import GroupsIcon from '@mui/icons-material/Groups';
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import ScoreboardIcon from '@mui/icons-material/Scoreboard';
 import { useHistory } from 'react-router-dom';
+import { useTheme } from '@mui/material/styles';
 import { apiUrl } from '../utils/api';
 
 const BRAND = {
@@ -189,15 +190,18 @@ function FixturePreviewCard({ fixtures }) {
 }
 
 function MarqueeStrip() {
+    const theme = useTheme();
+    const isDark = theme.palette.mode === 'dark';
     const items = [...MARQUEE_ITEMS, ...MARQUEE_ITEMS];
 
     return (
         <Box
             sx={{
                 py: 2.5,
-                borderTop: '1px solid rgba(0,0,0,0.06)',
-                borderBottom: '1px solid rgba(0,0,0,0.06)',
-                bgcolor: '#fff',
+                borderTop: '1px solid',
+                borderBottom: '1px solid',
+                borderColor: 'divider',
+                bgcolor: isDark ? 'background.paper' : '#fff',
                 overflow: 'hidden',
             }}
         >
@@ -213,8 +217,9 @@ function MarqueeStrip() {
                             px: 2.5,
                             py: 1,
                             borderRadius: 99,
-                            bgcolor: BRAND.cream,
-                            border: '1px solid rgba(0,0,0,0.05)',
+                            bgcolor: isDark ? 'background.default' : BRAND.cream,
+                            border: '1px solid',
+                            borderColor: 'divider',
                         }}
                     >
                         <Box
@@ -245,6 +250,8 @@ function MarqueeStrip() {
 
 function LandingGrid() {
     const history = useHistory();
+    const theme = useTheme();
+    const isDark = theme.palette.mode === 'dark';
     const [fixtures, setFixtures] = React.useState(SAMPLE_FIXTURES);
     const leaderboardNames = React.useMemo(() => getRandomLeaderboardNames(4), []);
 
@@ -296,7 +303,9 @@ function LandingGrid() {
                 sx={{
                     position: 'relative',
                     overflow: 'hidden',
-                    background: `linear-gradient(180deg, #ffffff 0%, ${BRAND.mint}55 45%, #ffffff 100%)`,
+                    background: isDark
+                        ? `linear-gradient(180deg, #0e1612 0%, #162019 45%, #0e1612 100%)`
+                        : `linear-gradient(180deg, #ffffff 0%, ${BRAND.mint}55 45%, #ffffff 100%)`,
                 }}
             >
                 <Box
@@ -385,8 +394,8 @@ function LandingGrid() {
                                         px: 3.5,
                                         py: 1.4,
                                         borderRadius: 99,
-                                        bgcolor: '#fff',
-                                        '&:hover': { borderColor: BRAND.primary, bgcolor: '#fff' },
+                                        bgcolor: isDark ? 'background.paper' : '#fff',
+                                        '&:hover': { borderColor: BRAND.primary, bgcolor: isDark ? 'background.paper' : '#fff' },
                                     }}
                                 >
                                     Log in
@@ -406,7 +415,7 @@ function LandingGrid() {
             <MarqueeStrip />
 
             {/* Value prop */}
-            <Box sx={{ py: { xs: 8, md: 10 }, bgcolor: '#fff' }}>
+            <Box sx={{ py: { xs: 8, md: 10 }, bgcolor: isDark ? 'background.paper' : '#fff' }}>
                 <Container maxWidth="lg">
                     <Box sx={{ textAlign: 'center', maxWidth: 720, mx: 'auto', mb: { xs: 5, md: 7 } }}>
                         <SectionLabel>Why play</SectionLabel>
@@ -456,7 +465,7 @@ function LandingGrid() {
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'center',
-                                            bgcolor: '#fff',
+                                            bgcolor: isDark ? 'background.paper' : '#fff',
                                             color: BRAND.primary,
                                             mb: 2.5,
                                             boxShadow: '0 4px 12px rgba(255, 108, 38, 0.15)',
@@ -587,7 +596,7 @@ function LandingGrid() {
             </Box>
 
             {/* Leaderboard preview */}
-            <Box sx={{ py: { xs: 8, md: 10 }, bgcolor: BRAND.cream }}>
+            <Box sx={{ py: { xs: 8, md: 10 }, bgcolor: isDark ? 'background.default' : BRAND.cream }}>
                 <Container maxWidth="lg">
                     <Grid container spacing={5} alignItems="center">
                         <Grid item xs={12} md={5}>
@@ -651,7 +660,7 @@ function LandingGrid() {
                                 <TableContainer>
                                     <Table size="small">
                                         <TableHead>
-                                            <TableRow sx={{ bgcolor: '#fff' }}>
+                                            <TableRow sx={{ bgcolor: isDark ? 'background.paper' : '#fff' }}>
                                                 <TableCell sx={{ fontWeight: 700, width: 80 }}>Rank</TableCell>
                                                 <TableCell sx={{ fontWeight: 700 }}>Player</TableCell>
                                                 <TableCell align="right" sx={{ fontWeight: 700, color: 'text.secondary' }}>Pts</TableCell>
@@ -662,7 +671,9 @@ function LandingGrid() {
                                                 <TableRow
                                                     key={row.rank}
                                                     sx={{
-                                                        bgcolor: i === 0 ? `${BRAND.mint}88` : '#fff',
+                                                        bgcolor: i === 0
+                                                            ? (isDark ? 'rgba(159,208,176,0.16)' : `${BRAND.mint}88`)
+                                                            : (isDark ? 'background.paper' : '#fff'),
                                                         '& td': { borderColor: 'rgba(0,0,0,0.06)' },
                                                     }}
                                                 >

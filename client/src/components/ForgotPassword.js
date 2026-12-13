@@ -1,27 +1,27 @@
-import React, { useState } from 'react';
-import { TextField, Button, Container, Box, Typography } from '@mui/material';
-import { useFormik } from 'formik';
-import * as yup from 'yup';
-import { Link as RouterLink } from 'react-router-dom';
-import { apiUrl } from '../utils/api';
-import Navbar from './Navbar';
+import React, { useState } from 'react'
+import { TextField, Button, Box, Typography, Alert, Stack } from '@mui/material'
+import { useFormik } from 'formik'
+import * as yup from 'yup'
+import { apiUrl } from '../utils/api'
+import AuthShell, { AuthLink } from './AuthShell'
 
 const validationSchema = yup.object({
     email: yup.string().email('Invalid email').required('Email is required'),
-});
+})
 
 function ForgotPassword() {
-    const [submitted, setSubmitted] = useState(false);
-    const [emailSent, setEmailSent] = useState(false);
-    const [error, setError] = useState(null);
+    const [submitted, setSubmitted] = useState(false)
+    const [emailSent, setEmailSent] = useState(false)
+    const [error, setError] = useState(null)
+    const [submitting, setSubmitting] = useState(false)
 
     const formik = useFormik({
         initialValues: { email: '' },
         validationSchema,
         onSubmit: (values) => {
-            setError(null);
-            // Base origin only so backend can build /reset-password links reliably.
-            const frontendUrl = window.location.origin;
+            setError(null)
+            setSubmitting(true)
+            const frontendUrl = window.location.origin
             fetch(apiUrl('/api/v1/forgot-password'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -32,73 +32,66 @@ function ForgotPassword() {
             })
                 .then((res) => res.json())
                 .then((data) => {
-                    setSubmitted(true);
-                    if (data.email_sent !== undefined) setEmailSent(!!data.email_sent);
-                    if (data.error) setError(data.error);
+                    setSubmitted(true)
+                    if (data.email_sent !== undefined) setEmailSent(!!data.email_sent)
+                    if (data.error) setError(data.error)
                 })
-                .catch(() => setError('Something went wrong. Please try again.'));
+                .catch(() => setError('Something went wrong. Please try again.'))
+                .finally(() => setSubmitting(false))
         },
-    });
+    })
 
     return (
-        <main>
-            <Navbar />
-            <div style={{ padding: '20px' }}>
-                <Container maxWidth="xs">
-                    <Typography variant="h6" sx={{ mb: 2 }}>
-                        Forgot password
-                    </Typography>
-                    {!submitted ? (
-                        <form onSubmit={formik.handleSubmit}>
-                            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                                Enter your email and we’ll send you a link to reset your password.
-                            </Typography>
-                            <Box>
-                                <TextField
-                                    fullWidth
-                                    id="email"
-                                    name="email"
-                                    label="Email"
-                                    type="email"
-                                    variant="standard"
-                                    value={formik.values.email}
-                                    onChange={formik.handleChange}
-                                    error={!!formik.errors.email}
-                                    helperText={formik.errors.email}
-                                    required
-                                />
-                            </Box>
-                            {error && (
-                                <Typography color="error" variant="body2" sx={{ mt: 1 }}>
-                                    {error}
-                                </Typography>
-                            )}
-                            <Button
-                                fullWidth
-                                type="submit"
-                                variant="contained"
-                                color="primary"
-                                sx={{ mt: 2 }}
-                            >
-                                Send reset link
-                            </Button>
-                        </form>
+        <AuthShell
+            title="Forgot password"
+            subtitle="Enter your email and we’ll send a reset link."
+            footer={<AuthLink to="/login">Back to sign in</AuthLink>}
+        >
+            {!submitted ? (
+                <Box component="form" onSubmit={formik.handleSubmit}>
+                    <Stack spacing={2}>
+                        <TextField
+                            fullWidth
+                            id="email"
+                            name="email"
+                            label="Email"
+                            type="email"
+                            autoComplete="email"
+                            value={formik.values.email}
+                            onChange={formik.handleChange}
+                            onBlur={formik.handleBlur}
+                            error={formik.touched.email && !!formik.errors.email}
+                            helperText={formik.touched.email && formik.errors.email}
+                            required
+                        />
+                        {error && <Alert severity="error">{error}</Alert>}
+                        <Button
+                            fullWidth
+                            size="large"
+                            type="submit"
+                            variant="contained"
+                            color="primary"
+                            disabled={submitting}
+                        >
+                            {submitting ? 'Sending…' : 'Send reset link'}
+                        </Button>
+                    </Stack>
+                </Box>
+            ) : (
+                <Box>
+                    {error ? (
+                        <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>
                     ) : (
-                        <Box>
-                            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                                {emailSent
-                                    ? 'If an account exists with that email, we’ve sent a reset link. Check your inbox and spam folder.'
-                                    : "If an account exists with that email, we've sent a reset link."}
-                            </Typography>
-                            <RouterLink to="/login" style={{ fontSize: '0.875rem' }}>
-                                Back to login
-                            </RouterLink>
-                        </Box>
+                        <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>
+                            {emailSent
+                                ? 'If an account exists with that email, we’ve sent a reset link. Check your inbox and spam folder.'
+                                : 'If an account exists with that email, we’ve sent a reset link.'}
+                        </Typography>
                     )}
-                </Container>
-            </div>
-        </main>
-    );
+                </Box>
+            )}
+        </AuthShell>
+    )
 }
 
-export default ForgotPassword;
+export default ForgotPassword

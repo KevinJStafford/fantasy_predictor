@@ -1,7 +1,7 @@
 import * as React from 'react'
 import {
     Card, CardContent, Typography, TextField, Button, Grid, Alert,
-    TableRow, TableCell, IconButton, Collapse, Box,
+    IconButton, Collapse, Box, Chip,
 } from "@mui/material"
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
@@ -10,6 +10,20 @@ import { useState, useEffect, useRef } from 'react';
 import * as yup from 'yup';
 import { authenticatedFetch } from '../utils/api';
 import MatchContextPanel from './MatchContextPanel';
+
+const scoreFieldSx = {
+    width: { xs: 56, sm: 64 },
+    '& .MuiOutlinedInput-root': {
+        backgroundColor: 'background.paper',
+        fontWeight: 700,
+    },
+    '& input': {
+        textAlign: 'center',
+        fontSize: 16,
+        fontWeight: 700,
+        py: 1.1,
+    },
+}
 
 // Helper function to parse UTC dates
 const parseUtcDate = (value) => {
@@ -216,34 +230,97 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
         return `${datePart} · ${timePart}`
     }
 
-    // Table row layout: expand | Home | Score | Away | Score | Day/Time | Status (auto-save when both scores valid)
+    // Match strip layout (auto-save when both scores valid)
     const hasExisting = !!existingPrediction
     const saveButtonLabel = saving ? 'Saving...' : gameStarted ? (asTableRow ? 'Locked' : 'Game Started') : (hasExisting ? 'Update' : (asTableRow ? 'Save' : 'Save Prediction'))
     const saveButtonSx = hasExisting ? { backgroundColor: 'white', color: 'primary.main', borderColor: 'primary.main', '&:hover': { backgroundColor: 'grey.50', borderColor: 'primary.dark', color: 'primary.dark' } } : {}
-    const rowStatus = saving ? 'Saving...' : message?.type === 'success' ? 'Saved' : ''
+    const rowStatus = saving ? 'Saving…' : message?.type === 'success' ? 'Saved' : hasExisting ? 'Picked' : ''
+    const actualScore = fixture.actual_home_score != null && fixture.actual_away_score != null
+        ? `${fixture.actual_home_score}–${fixture.actual_away_score}`
+        : null
+
     if (asTableRow) {
         return (
-            <React.Fragment>
-                <TableRow
-                    hover
+            <Box
+                sx={{
+                    borderRadius: 3,
+                    border: '1px solid',
+                    borderColor: formOpen ? 'rgba(255, 108, 38, 0.35)' : 'divider',
+                    backgroundColor: (theme) => {
+                        if (formOpen) {
+                            return theme.palette.mode === 'dark'
+                                ? 'rgba(255, 108, 38, 0.1)'
+                                : 'rgba(216, 240, 240, 0.45)'
+                        }
+                        return theme.palette.background.paper
+                    },
+                    boxShadow: (theme) =>
+                        formOpen
+                            ? (theme.palette.mode === 'dark'
+                                ? '0 8px 24px rgba(0, 0, 0, 0.35)'
+                                : '0 8px 24px rgba(26, 71, 42, 0.08)')
+                            : (theme.palette.mode === 'dark'
+                                ? '0 1px 2px rgba(0, 0, 0, 0.35)'
+                                : '0 1px 2px rgba(26, 71, 42, 0.04)'),
+                    transition: 'border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease',
+                    overflow: 'hidden',
+                    '&:hover': {
+                        borderColor: 'rgba(255, 108, 38, 0.45)',
+                        boxShadow: (theme) =>
+                            theme.palette.mode === 'dark'
+                                ? '0 6px 18px rgba(0, 0, 0, 0.4)'
+                                : '0 6px 18px rgba(26, 71, 42, 0.07)',
+                    },
+                }}
+            >
+                <Box
                     sx={{
-                        '& > *': { borderBottom: formOpen ? 'unset' : undefined },
-                        backgroundColor: formOpen ? 'rgba(216, 240, 240, 0.35)' : undefined,
+                        display: 'grid',
+                        gridTemplateColumns: {
+                            xs: 'auto 1fr',
+                            sm: 'auto 1fr auto',
+                        },
+                        gap: { xs: 1, sm: 1.5 },
+                        alignItems: 'center',
+                        px: { xs: 1, sm: 1.5 },
+                        py: 1.25,
                     }}
                 >
-                    <TableCell sx={{ width: 40, px: 0.5 }}>
-                        <IconButton
-                            aria-label={formOpen ? 'Hide form' : 'Show last 5 and head to head'}
-                            aria-expanded={formOpen}
-                            size="small"
-                            onClick={() => setFormOpen((open) => !open)}
-                            sx={{ color: 'var(--brand-green)' }}
+                    <IconButton
+                        aria-label={formOpen ? 'Hide form' : 'Show last 5 form'}
+                        aria-expanded={formOpen}
+                        size="small"
+                        onClick={() => setFormOpen((open) => !open)}
+                        sx={{
+                            color: 'success.main',
+                            backgroundColor: 'rgba(216, 240, 240, 0.7)',
+                            '&:hover': { backgroundColor: 'rgba(216, 240, 240, 1)' },
+                        }}
+                    >
+                        {formOpen ? <KeyboardArrowUpIcon fontSize="small" /> : <KeyboardArrowDownIcon fontSize="small" />}
+                    </IconButton>
+
+                    <Box
+                        sx={{
+                            display: 'grid',
+                            gridTemplateColumns: 'minmax(0, 1fr) auto auto auto minmax(0, 1fr)',
+                            alignItems: 'center',
+                            gap: { xs: 0.75, sm: 1 },
+                            minWidth: 0,
+                        }}
+                    >
+                        <Typography
+                            sx={{
+                                fontWeight: 700,
+                                color: 'success.main',
+                                textAlign: 'right',
+                                fontSize: { xs: '0.9rem', sm: '1rem' },
+                                lineHeight: 1.25,
+                                minWidth: 0,
+                            }}
                         >
-                            {formOpen ? <KeyboardArrowUpIcon fontSize="small" /> : <KeyboardArrowDownIcon fontSize="small" />}
-                        </IconButton>
-                    </TableCell>
-                    <TableCell sx={{ fontWeight: 500 }}>{fixture_home_team}</TableCell>
-                    <TableCell align="center" sx={{ width: 90 }}>
+                            {fixture_home_team}
+                        </Typography>
                         <TextField
                             size="small"
                             id={`home_team_score_${id}`}
@@ -253,63 +330,104 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                             value={formik.values.home_team_score}
                             onChange={formik.handleChange}
                             error={formik.touched.home_team_score && Boolean(formik.errors.home_team_score)}
-                        inputProps={{ min: 0, max: 20, inputMode: 'numeric', style: { textAlign: 'center', fontSize: 16 } }}
-                        disabled={gameStarted}
-                        sx={{ width: 64 }}
-                    />
-                </TableCell>
-                <TableCell sx={{ fontWeight: 500 }}>{fixture_away_team}</TableCell>
-                <TableCell align="center" sx={{ width: 90 }}>
-                    <TextField
-                        size="small"
-                        id={`away_team_score_${id}`}
-                        name="away_team_score"
-                        type="number"
-                        variant="outlined"
-                        value={formik.values.away_team_score}
-                        onChange={formik.handleChange}
-                        error={formik.touched.away_team_score && Boolean(formik.errors.away_team_score)}
-                        inputProps={{ min: 0, max: 20, inputMode: 'numeric', style: { textAlign: 'center', fontSize: 16 } }}
-                        disabled={gameStarted}
-                        sx={{ width: 64 }}
-                    />
-                    </TableCell>
-                    <TableCell align="center" sx={{ width: 80, fontSize: '0.875rem', color: 'text.secondary' }}>
-                        {fixture.actual_home_score != null && fixture.actual_away_score != null
-                            ? `${fixture.actual_home_score}–${fixture.actual_away_score}`
-                            : '–'}
-                    </TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDayTime(fixture_date)}</TableCell>
-                    <TableCell align="center" sx={{ width: 140, fontSize: '0.875rem', color: 'text.secondary' }}>
-                        {!gameStarted && allowAskAi && (
-                            <Button
+                            inputProps={{ min: 0, max: 20, inputMode: 'numeric' }}
+                            disabled={gameStarted}
+                            sx={scoreFieldSx}
+                        />
+                        <Typography sx={{ fontWeight: 700, color: 'text.secondary', px: 0.25 }}>–</Typography>
+                        <TextField
+                            size="small"
+                            id={`away_team_score_${id}`}
+                            name="away_team_score"
+                            type="number"
+                            variant="outlined"
+                            value={formik.values.away_team_score}
+                            onChange={formik.handleChange}
+                            error={formik.touched.away_team_score && Boolean(formik.errors.away_team_score)}
+                            inputProps={{ min: 0, max: 20, inputMode: 'numeric' }}
+                            disabled={gameStarted}
+                            sx={scoreFieldSx}
+                        />
+                        <Typography
+                            sx={{
+                                fontWeight: 700,
+                                color: 'success.main',
+                                fontSize: { xs: '0.9rem', sm: '1rem' },
+                                lineHeight: 1.25,
+                                minWidth: 0,
+                            }}
+                        >
+                            {fixture_away_team}
+                        </Typography>
+                    </Box>
+
+                    <Box
+                        sx={{
+                            gridColumn: { xs: '1 / -1', sm: 'auto' },
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            justifyContent: { xs: 'space-between', sm: 'flex-end' },
+                            gap: 1,
+                            pl: { xs: 5, sm: 0 },
+                        }}
+                    >
+                        <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                            {formatDayTime(fixture_date)}
+                        </Typography>
+                        {actualScore && (
+                            <Chip
                                 size="small"
-                                variant="outlined"
-                                onClick={handleAskAi}
-                                disabled={askingAi}
-                                sx={{ mb: 0.5 }}
-                            >
+                                label={`FT ${actualScore}`}
+                                sx={{
+                                    height: 24,
+                                    fontWeight: 700,
+                                    backgroundColor: 'success.light',
+                                    color: 'success.main',
+                                }}
+                            />
+                        )}
+                        {gameStarted && !actualScore && (
+                            <Chip size="small" label="Locked" sx={{ height: 24, fontWeight: 600 }} />
+                        )}
+                        {!gameStarted && allowAskAi && (
+                            <Button size="small" variant="outlined" onClick={handleAskAi} disabled={askingAi}>
                                 {askingAi ? '…' : 'Ask AI'}
                             </Button>
                         )}
-                        <div>{askingAi ? 'Getting suggestion…' : rowStatus}</div>
-                        {message && (
-                            <Typography variant="caption" display="block" sx={{ mt: 0.5, maxWidth: 200, textAlign: 'left' }}>
-                                {message.text}
+                        {(askingAi || rowStatus) && (
+                            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                                {askingAi ? 'Getting suggestion…' : rowStatus}
                             </Typography>
                         )}
-                    </TableCell>
-                </TableRow>
-                <TableRow>
-                    <TableCell colSpan={8} sx={{ py: 0, borderBottom: formOpen ? undefined : 'none' }}>
-                        <Collapse in={formOpen} timeout="auto" unmountOnExit>
-                            <Box sx={{ backgroundColor: 'rgba(216, 240, 240, 0.25)', borderTop: '1px solid rgba(26, 71, 42, 0.08)' }}>
-                                <MatchContextPanel fixtureId={id} />
-                            </Box>
-                        </Collapse>
-                    </TableCell>
-                </TableRow>
-            </React.Fragment>
+                    </Box>
+                </Box>
+
+                {message && message.type !== 'success' && (
+                    <Typography
+                        variant="caption"
+                        color={message.type === 'error' ? 'error' : 'text.secondary'}
+                        sx={{ display: 'block', px: 2, pb: 1 }}
+                    >
+                        {message.text}
+                    </Typography>
+                )}
+
+                <Collapse in={formOpen} timeout="auto" unmountOnExit>
+                    <Box
+                        sx={{
+                            borderTop: '1px solid',
+                            borderColor: 'divider',
+                            backgroundColor: (theme) =>
+                                theme.palette.mode === 'dark'
+                                    ? 'rgba(216, 240, 240, 0.06)'
+                                    : 'rgba(216, 240, 240, 0.35)',
+                        }}
+                    >
+                        <MatchContextPanel fixtureId={id} />
+                    </Box>
+                </Collapse>
+            </Box>
         )
     }
 

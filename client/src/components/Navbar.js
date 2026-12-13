@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useEffect } from 'react';
 import Avatar from '@mui/material/Avatar';
-import { Box, AppBar, Toolbar, IconButton, Menu, MenuItem, ListItemIcon, ListItemText, Button } from '@mui/material';
+import { Box, AppBar, Toolbar, IconButton, Menu, MenuItem, ListItemIcon, ListItemText, Button, useTheme } from '@mui/material';
 import AccountBoxIcon from '@mui/icons-material/AccountBox';
 import PersonIcon from '@mui/icons-material/Person';
 import LogoutIcon from '@mui/icons-material/Logout';
@@ -15,12 +15,16 @@ import {
 } from '../utils/currentUserSnapshot';
 
 function Navbar() {
+    const theme = useTheme();
     const history = useHistory();
     const [anchorEl, setAnchorEl] = React.useState(null);
     const [user, setUser] = React.useState(() => getCachedCurrentUser());
     const open = Boolean(anchorEl);
-    const logoUrl = (process.env.PUBLIC_URL || '') + '/header_logo.png?v=3';
+    const publicUrl = process.env.PUBLIC_URL || '';
+    const logoLightUrl = `${publicUrl}/header_logo.png?v=4`;
+    const logoDarkUrl = `${publicUrl}/header_logo_dark.png?v=4`;
     const isLoggedIn = !!getToken();
+    const isDark = theme.palette.mode === 'dark';
 
     const fetchUser = React.useCallback(() => {
         if (!getToken()) {
@@ -86,11 +90,16 @@ function Navbar() {
         <AppBar
             position="sticky"
             elevation={0}
+            color="transparent"
             sx={{
-                backgroundColor: { xs: '#ffffff', sm: 'rgba(255, 255, 255, 0.85)' },
+                backgroundColor: isDark
+                    ? { xs: 'background.paper', sm: 'rgba(22, 32, 25, 0.88)' }
+                    : { xs: '#ffffff', sm: 'rgba(255, 255, 255, 0.85)' },
                 backdropFilter: { xs: 'none', sm: 'blur(12px)' },
-                borderBottom: '1px solid rgba(0, 0, 0, 0.06)',
+                borderBottom: '1px solid',
+                borderColor: 'divider',
                 overflow: 'hidden',
+                color: 'text.primary',
             }}
         >
             <Toolbar
@@ -122,16 +131,46 @@ function Navbar() {
                         color: 'inherit',
                     }}
                 >
-                    <img
-                        className="nav_logo"
-                        src={logoUrl}
-                        alt="Fantasy Predictor"
-                        style={{ height: '100%', width: 'auto', maxWidth: '100%', objectFit: 'contain', objectPosition: 'left center', display: 'block', verticalAlign: 'middle' }}
-                        onError={(e) => {
-                            console.error('Navbar image failed to load');
-                            e.target.style.display = 'none';
+                    <Box
+                        sx={{
+                            height: '100%',
+                            width: 'auto',
+                            maxWidth: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
                         }}
-                    />
+                    >
+                        <Box
+                            component="img"
+                            className="nav_logo nav_logo--light"
+                            src={logoLightUrl}
+                            alt="Fantasy Predictor"
+                            sx={{
+                                height: '100%',
+                                width: 'auto',
+                                maxWidth: '100%',
+                                objectFit: 'contain',
+                                objectPosition: 'left center',
+                                display: isDark ? 'none' : 'block',
+                                background: 'transparent',
+                            }}
+                        />
+                        <Box
+                            component="img"
+                            className="nav_logo nav_logo--dark"
+                            src={logoDarkUrl}
+                            alt="Fantasy Predictor"
+                            sx={{
+                                height: '100%',
+                                width: 'auto',
+                                maxWidth: '100%',
+                                objectFit: 'contain',
+                                objectPosition: 'left center',
+                                display: isDark ? 'block' : 'none',
+                                background: 'transparent',
+                            }}
+                        />
+                    </Box>
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1.5 }, flexShrink: 0 }}>
                     {!isLoggedIn && (
