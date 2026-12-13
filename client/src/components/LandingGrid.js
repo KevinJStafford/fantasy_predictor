@@ -249,25 +249,32 @@ function LandingGrid() {
     const leaderboardNames = React.useMemo(() => getRandomLeaderboardNames(4), []);
 
     React.useEffect(() => {
-        fetch(apiUrl('/api/v1/fixtures/current-round'))
+        const applyFixtures = (list) => {
+            if (!Array.isArray(list) || list.length === 0) return;
+            setFixtures(
+                list.map((f) => ({
+                    home: f.fixture_home_team || f.home_team || '',
+                    away: f.fixture_away_team || f.away_team || '',
+                    day: f.fixture_date ? new Date(f.fixture_date).toLocaleDateString('en-US', { weekday: 'long' }) : '',
+                    time: f.fixture_date ? new Date(f.fixture_date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '',
+                })).filter((f) => f.home && f.away)
+            );
+        };
+
+        fetch(apiUrl('/api/v1/fixtures/current-round?include=fixtures'))
             .then((res) => (res.ok ? res.json() : null))
             .then((data) => {
+                if (Array.isArray(data?.fixtures)) {
+                    applyFixtures(data.fixtures);
+                    return null;
+                }
                 if (data?.round != null) {
                     return fetch(apiUrl(`/api/v1/fixtures/${data.round}`)).then((r) => (r.ok ? r.json() : []));
                 }
-                return Promise.resolve([]);
+                return null;
             })
             .then((list) => {
-                if (Array.isArray(list) && list.length > 0) {
-                    setFixtures(
-                        list.map((f) => ({
-                            home: f.fixture_home_team || f.home_team || '',
-                            away: f.fixture_away_team || f.away_team || '',
-                            day: f.fixture_date ? new Date(f.fixture_date).toLocaleDateString('en-US', { weekday: 'long' }) : '',
-                            time: f.fixture_date ? new Date(f.fixture_date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '',
-                        })).filter((f) => f.home && f.away)
-                    );
-                }
+                if (list) applyFixtures(list);
             })
             .catch(() => {});
     }, []);

@@ -779,6 +779,161 @@ def _fixture_scoreable(fixture, now=None):
     return _fixture_has_started(fixture, now=now)
 
 
+def _teams_match_for_form(a, b):
+    """True if two team name strings refer to the same club (normalized + aliases)."""
+    if not a or not b:
+        return False
+    if _team_names_equivalent(a, b):
+        return True
+    return _normalize_team_name_for_match(a) == _normalize_team_name_for_match(b)
+
+
+def _result_for_team(fixture, team_name):
+    """Return 'W', 'D', or 'L' for team_name in a completed fixture, or None if not involved."""
+    if fixture is None or fixture.actual_home_score is None or fixture.actual_away_score is None:
+        return None
+    home = fixture.fixture_home_team
+    away = fixture.fixture_away_team
+    hs, as_ = fixture.actual_home_score, fixture.actual_away_score
+    if _teams_match_for_form(team_name, home):
+        if hs > as_:
+            return 'W'
+        if hs < as_:
+            return 'L'
+        return 'D'
+    if _teams_match_for_form(team_name, away):
+        if as_ > hs:
+            return 'W'
+        if as_ < hs:
+            return 'L'
+        return 'D'
+    return None
+
+
+def _serialize_form_match(fixture, team_name):
+    """One past match entry for form display (most recent first in the list)."""
+    result = _result_for_team(fixture, team_name)
+    if result is None:
+        return None
+    is_home = _teams_match_for_form(team_name, fixture.fixture_home_team)
+    opponent = fixture.fixture_away_team if is_home else fixture.fixture_home_team
+    return {
+        'opponent': opponent,
+        'is_home': is_home,
+        'home_score': fixture.actual_home_score,
+        'away_score': fixture.actual_away_score,
+        'result': result,
+        'date': fixture.fixture_date.isoformat() if fixture.fixture_date else None,
+        'fixture_id': fixture.id,
+    }
+
+
+def _team_last_n_form(completed_fixtures, team_name, n=5):
+    """Last n completed results for a team. results ordered oldest→newest (rightmost = most recent)."""
+    matches = []
+    for f in completed_fixtures:
+        entry = _serialize_form_match(f, team_name)
+        if entry:
+            matches.append(entry)
+        if len(matches) >= n:
+            break
+    # completed_fixtures are newest-first; reverse for display oldest→newest
+    matches_chrono = list(reversed(matches))
+    return {
+        'team': team_name,
+        'results': [m['result'] for m in matches_chrono],
+        'matches': matches_chrono,
+    }
+
+
+def _h2h_record(completed_fixtures, home_team, away_team, limit=5):
+    """Head-to-head between home_team and away_team from completed fixtures (newest first for recent)."""
+    meetings = []
+    home_wins = away_wins = draws = 0
+    for f in completed_fixtures:
+        f_home, f_away = f.fixture_home_team, f.fixture_away_team
+        same_way = _teams_match_for_form(f_home, home_team) and _teams_match_for_form(f_away, away_team)
+        flipped = _teams_match_for_form(f_home, away_team) and _teams_match_for_form(f_away, home_team)
+        if not same_way and not flipped:
+            continue
+        hs, as_ = f.actual_home_score, f.actual_away_score
+        if hs > as_:
+            winner_side = 'home'
+        elif as_ > hs:
+            winner_side = 'away'
+        else:
+            winner_side = 'draw'
+            draws += 1
+
+        # Count from perspective of the upcoming fixture's home/away teams
+        if winner_side == 'draw':
+            pass
+        elif same_way:
+            if winner_side == 'home':
+                home_wins += 1
+            else:
+                away_wins += 1
+        else:  # flipped venues
+            if winner_side == 'home':
+                away_wins += 1  # away_team was home and won
+            else:
+                home_wins += 1  # home_team was away and won
+
+        meetings.append({
+            'home_team': f_home,
+            'away_team': f_away,
+            'home_score': hs,
+            'away_score': as_,
+            'date': f.fixture_date.isoformat() if f.fixture_date else None,
+            'fixture_id': f.id,
+            'winner': winner_side,
+        })
+
+    return {
+        'played': len(meetings),
+        'home_wins': home_wins,
+        'away_wins': away_wins,
+        'draws': draws,
+        'recent': meetings[:limit],
+    }
+
+
+def _fixture_context_payload(fixture, last_n=5):
+    """Build form + H2H payload for a fixture using completed results in the same competition/season."""
+    home_team = fixture.fixture_home_team
+    away_team = fixture.fixture_away_team
+    competition = fixture.competition_slug or 'eng.1'
+    comp_filter = _fixture_query_competition(competition)
+    season_start = _current_season_start_for_competition(comp_filter)
+
+    q = Fixture.query.filter(
+        Fixture.id != fixture.id,
+        Fixture.is_completed.is_(True),
+        Fixture.actual_home_score.isnot(None),
+        Fixture.actual_away_score.isnot(None),
+    )
+    if comp_filter is not None:
+        q = q.filter(comp_filter)
+    if season_start is not None:
+        q = q.filter(Fixture.fixture_date >= season_start)
+    if fixture.fixture_date is not None:
+        q = q.filter(
+            or_(Fixture.fixture_date.is_(None), Fixture.fixture_date < fixture.fixture_date)
+        )
+
+    # Newest first for form/H2H scanning
+    completed = q.order_by(Fixture.fixture_date.desc()).all()
+
+    return {
+        'fixture_id': fixture.id,
+        'home_team': home_team,
+        'away_team': away_team,
+        'home_form': _team_last_n_form(completed, home_team, n=last_n),
+        'away_form': _team_last_n_form(completed, away_team, n=last_n),
+        'h2h': _h2h_record(completed, home_team, away_team, limit=last_n),
+    }
+
+
 def _lowest_incomplete_fixture_round(comp_filter, season_start=None):
     """Smallest fixture_round with at least one non-completed fixture; None if all complete."""
     from sqlalchemy import distinct
@@ -951,6 +1106,23 @@ def get_standings():
     except (KeyError, IndexError, TypeError) as e:
         return make_response({'error': f'Invalid standings data: {str(e)}'}, 502)
 
+@app.route('/api/v1/fixtures/<int:fixture_id>/context', methods=['GET'])
+def get_fixture_context(fixture_id):
+    """Return each team's last 5 results (W/D/L) and head-to-head for a fixture (current season)."""
+    try:
+        fixture = Fixture.query.get(fixture_id)
+        if not fixture:
+            return make_response({'error': 'Fixture not found'}, 404)
+        last_n = request.args.get('last_n', default=5, type=int) or 5
+        last_n = max(1, min(last_n, 10))
+        return make_response(_fixture_context_payload(fixture, last_n=last_n), 200)
+    except Exception as e:
+        import traceback
+        print(f"Error in get_fixture_context: {str(e)}")
+        print(traceback.format_exc())
+        return make_response({'error': str(e)}, 500)
+
+
 @app.route('/api/v1/fixtures/rounds', methods=['GET'])
 def get_available_rounds():
     """Get all available game week rounds from fixtures (current season only). Optional query: ?competition=slug.
@@ -1047,6 +1219,17 @@ def get_current_round():
         if round_num is None:
             round_num = _max_fixture_round(comp_filter, season_start)
         payload = {'round': round_num}
+        if request.args.get('include') == 'fixtures' and round_num is not None:
+            fixture_query = Fixture.query
+            if comp_filter is not None:
+                fixture_query = fixture_query.filter(comp_filter)
+            if season_start is not None:
+                fixture_query = fixture_query.filter(Fixture.fixture_date >= season_start)
+            fixture_query = fixture_query.filter(Fixture.fixture_round == round_num)
+            payload['fixtures'] = [
+                f.to_dict()
+                for f in fixture_query.order_by(Fixture.fixture_date.asc()).all()
+            ]
         if request.args.get('debug'):
             incomplete_query = (
                 db.session.query(distinct(Fixture.fixture_round))
@@ -1065,7 +1248,13 @@ def get_current_round():
                 'max_round': _max_fixture_round(comp_filter, season_start),
             }
         resp = make_response(payload, 200)
-        resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
+        if request.args.get('debug'):
+            resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
+        else:
+            # Public schedule data. Callers that need a fresh week bust the cache with a query param.
+            resp.headers['Cache-Control'] = 'public, max-age=60'
+            vary = resp.headers.get('Vary')
+            resp.headers['Vary'] = 'Origin' if not vary else f'{vary}, Origin'
         return resp
     except Exception as e:
         import traceback

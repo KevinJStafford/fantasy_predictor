@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -59,6 +59,8 @@ function BracketBuilder() {
   const [incompleteGroups, setIncompleteGroups] = useState([]);
   const [bracketPicks, setBracketPicks] = useState({});
   const [pickSaving, setPickSaving] = useState(false);
+  const pickQueue = useRef(Promise.resolve());
+  const pendingPicks = useRef({});
 
   const groupKeys = useMemo(
     () => Object.keys(edition?.groups || {}).sort(),
@@ -184,32 +186,49 @@ function BracketBuilder() {
 
   const handleKnockoutPick = useCallback(
     (matchKey, team) => {
-      if (isLocked || pickSaving) return;
+      if (isLocked) return;
 
+      pendingPicks.current = { ...pendingPicks.current, [matchKey]: team };
+      setBracketPicks((prev) => ({ ...prev, [matchKey]: team }));
       setPickSaving(true);
-      authenticatedFetch(`/api/v1/tournaments/${editionSlug}/bracket/picks`, {
-        method: 'PUT',
-        body: JSON.stringify({ picks: [{ match_key: matchKey, picked_team: team }] }),
-      })
-        .then((res) => res.json().then((data) => ({ ok: res.ok, status: res.status, data })))
-        .then(({ ok, status, data }) => {
-          if (status === 401) {
-            removeToken();
-            history.push(`/login?next=${encodeURIComponent(`/brackets/${editionSlug}`)}`);
-            return;
-          }
-          if (!ok) throw new Error(data.error || 'Failed to save pick');
-          if (data.resolved) setResolved(data.resolved);
-          setBracketPicks(picksMapFromList(data.bracket_picks));
-          if (data.entry) setEntry(data.entry);
+
+      const savePick = () =>
+        authenticatedFetch(`/api/v1/tournaments/${editionSlug}/bracket/picks`, {
+          method: 'PUT',
+          body: JSON.stringify({ picks: [{ match_key: matchKey, picked_team: team }] }),
         })
-        .catch((err) => {
-          setSnackbar({ severity: 'error', message: err.message || 'Failed to save pick' });
-          loadResolved();
-        })
-        .finally(() => setPickSaving(false));
+          .then((res) => res.json().then((data) => ({ ok: res.ok, status: res.status, data })))
+          .then(({ ok, status, data }) => {
+            if (status === 401) {
+              removeToken();
+              history.push(`/login?next=${encodeURIComponent(`/brackets/${editionSlug}`)}`);
+              return;
+            }
+            if (!ok) throw new Error(data.error || 'Failed to save pick');
+            if (data.resolved) setResolved(data.resolved);
+            const confirmed = { ...pendingPicks.current };
+            delete confirmed[matchKey];
+            pendingPicks.current = confirmed;
+            setBracketPicks({ ...picksMapFromList(data.bracket_picks), ...confirmed });
+            if (data.entry) setEntry(data.entry);
+          })
+          .catch((err) => {
+            const confirmed = { ...pendingPicks.current };
+            delete confirmed[matchKey];
+            pendingPicks.current = confirmed;
+            setBracketPicks((prev) => {
+              const next = { ...prev, ...confirmed };
+              if (next[matchKey] === team) delete next[matchKey];
+              return next;
+            });
+            setSnackbar({ severity: 'error', message: err.message || 'Failed to save pick' });
+            loadResolved();
+          })
+          .finally(() => setPickSaving(false));
+
+      pickQueue.current = pickQueue.current.then(savePick, savePick);
     },
-    [editionSlug, history, isLocked, loadResolved, pickSaving]
+    [editionSlug, history, isLocked, loadResolved]
   );
 
   useEffect(() => {

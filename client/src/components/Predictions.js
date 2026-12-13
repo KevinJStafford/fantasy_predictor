@@ -1,12 +1,15 @@
 import * as React from 'react'
 import {
     Card, CardContent, Typography, TextField, Button, Grid, Alert,
-    TableRow, TableCell,
+    TableRow, TableCell, IconButton, Collapse, Box,
 } from "@mui/material"
+import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
+import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import { useFormik } from 'formik';
 import { useState, useEffect, useRef } from 'react';
 import * as yup from 'yup';
 import { authenticatedFetch } from '../utils/api';
+import MatchContextPanel from './MatchContextPanel';
 
 // Helper function to parse UTC dates
 const parseUtcDate = (value) => {
@@ -35,6 +38,7 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
     const [message, setMessage] = useState(null)
     const [saving, setSaving] = useState(false)
     const [askingAi, setAskingAi] = useState(false)
+    const [formOpen, setFormOpen] = useState(false)
     
     // Check if the game has started (lock predictions after kickoff time)
     const isGameStarted = () => {
@@ -98,11 +102,12 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
             home_team_score: existingPrediction?.home_team_score ?? '',
             away_team_score: existingPrediction?.away_team_score ?? '',
         },
-        enableReinitialize: true,
         validationSchema: predictionSchema,
         onSubmit: (values) => {
             // Never send if game has started (defense in depth; inputs are already disabled)
             if (gameStarted) return
+            const submittedHome = parseInt(values.home_team_score, 10)
+            const submittedAway = parseInt(values.away_team_score, 10)
             setSaving(true)
             setMessage(null)
             
@@ -111,8 +116,8 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                 body: JSON.stringify({
                     fixture_id: id,
                     league_id: leagueId,
-                    home_team_score: parseInt(values.home_team_score),
-                    away_team_score: parseInt(values.away_team_score)
+                    home_team_score: submittedHome,
+                    away_team_score: submittedAway
                 })
             })
             .then(response => {
@@ -123,12 +128,30 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                 }
                 return response.json()
             })
-            .then(data => {
+            .then(() => {
+                const current = valuesRef.current
+                // A newer edit arrived while this request was in flight. Leave those digits alone.
+                if (
+                    String(current.home_team_score) === String(submittedHome) &&
+                    String(current.away_team_score) === String(submittedAway)
+                ) {
+                    formik.resetForm({
+                        values: {
+                            home_team_score: submittedHome,
+                            away_team_score: submittedAway,
+                        },
+                    })
+                }
                 setMessage({ type: 'success', text: 'Prediction saved successfully!' })
                 setTimeout(() => setMessage(null), 3000)
-                // Refresh results if callback provided
                 if (onPredictionSaved) {
-                    onPredictionSaved()
+                    onPredictionSaved({
+                        fixtureId: id,
+                        home_team_score: submittedHome,
+                        away_team_score: submittedAway,
+                        home_team: fixture_home_team,
+                        away_team: fixture_away_team,
+                    })
                 }
             })
             .catch(error => {
@@ -141,18 +164,8 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
         }
     })
 
-    // Update form values when existingPrediction changes
-    useEffect(() => {
-        if (existingPrediction) {
-            formik.setFieldValue('home_team_score', existingPrediction.home_team_score ?? '')
-            formik.setFieldValue('away_team_score', existingPrediction.away_team_score ?? '')
-        } else {
-            // Clear form if no existing prediction
-            formik.setFieldValue('home_team_score', '')
-            formik.setFieldValue('away_team_score', '')
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [existingPrediction?.id, existingPrediction?.home_team_score, existingPrediction?.away_team_score])
+    const valuesRef = useRef(formik.values)
+    valuesRef.current = formik.values
 
     // Auto-save when both scores are valid (debounced). Only when user has changed something.
     const autoSaveTimeoutRef = useRef(null)
@@ -203,26 +216,44 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
         return `${datePart} · ${timePart}`
     }
 
-    // Table row layout: Home | Score | Away | Score | Day/Time | Status (auto-save when both scores valid)
+    // Table row layout: expand | Home | Score | Away | Score | Day/Time | Status (auto-save when both scores valid)
     const hasExisting = !!existingPrediction
     const saveButtonLabel = saving ? 'Saving...' : gameStarted ? (asTableRow ? 'Locked' : 'Game Started') : (hasExisting ? 'Update' : (asTableRow ? 'Save' : 'Save Prediction'))
     const saveButtonSx = hasExisting ? { backgroundColor: 'white', color: 'primary.main', borderColor: 'primary.main', '&:hover': { backgroundColor: 'grey.50', borderColor: 'primary.dark', color: 'primary.dark' } } : {}
     const rowStatus = saving ? 'Saving...' : message?.type === 'success' ? 'Saved' : ''
     if (asTableRow) {
         return (
-            <TableRow>
-                <TableCell sx={{ fontWeight: 500 }}>{fixture_home_team}</TableCell>
-                <TableCell align="center" sx={{ width: 90 }}>
-                    <TextField
-                        size="small"
-                        id={`home_team_score_${id}`}
-                        name="home_team_score"
-                        type="number"
-                        variant="outlined"
-                        value={formik.values.home_team_score}
-                        onChange={formik.handleChange}
-                        error={formik.touched.home_team_score && Boolean(formik.errors.home_team_score)}
-                        inputProps={{ min: 0, max: 20, style: { textAlign: 'center' } }}
+            <React.Fragment>
+                <TableRow
+                    hover
+                    sx={{
+                        '& > *': { borderBottom: formOpen ? 'unset' : undefined },
+                        backgroundColor: formOpen ? 'rgba(216, 240, 240, 0.35)' : undefined,
+                    }}
+                >
+                    <TableCell sx={{ width: 40, px: 0.5 }}>
+                        <IconButton
+                            aria-label={formOpen ? 'Hide form' : 'Show last 5 and head to head'}
+                            aria-expanded={formOpen}
+                            size="small"
+                            onClick={() => setFormOpen((open) => !open)}
+                            sx={{ color: 'var(--brand-green)' }}
+                        >
+                            {formOpen ? <KeyboardArrowUpIcon fontSize="small" /> : <KeyboardArrowDownIcon fontSize="small" />}
+                        </IconButton>
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 500 }}>{fixture_home_team}</TableCell>
+                    <TableCell align="center" sx={{ width: 90 }}>
+                        <TextField
+                            size="small"
+                            id={`home_team_score_${id}`}
+                            name="home_team_score"
+                            type="number"
+                            variant="outlined"
+                            value={formik.values.home_team_score}
+                            onChange={formik.handleChange}
+                            error={formik.touched.home_team_score && Boolean(formik.errors.home_team_score)}
+                        inputProps={{ min: 0, max: 20, inputMode: 'numeric', style: { textAlign: 'center', fontSize: 16 } }}
                         disabled={gameStarted}
                         sx={{ width: 64 }}
                     />
@@ -238,37 +269,47 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                         value={formik.values.away_team_score}
                         onChange={formik.handleChange}
                         error={formik.touched.away_team_score && Boolean(formik.errors.away_team_score)}
-                        inputProps={{ min: 0, max: 20, style: { textAlign: 'center' } }}
+                        inputProps={{ min: 0, max: 20, inputMode: 'numeric', style: { textAlign: 'center', fontSize: 16 } }}
                         disabled={gameStarted}
                         sx={{ width: 64 }}
                     />
-                </TableCell>
-                <TableCell align="center" sx={{ width: 80, fontSize: '0.875rem', color: 'text.secondary' }}>
-                    {fixture.actual_home_score != null && fixture.actual_away_score != null
-                        ? `${fixture.actual_home_score}–${fixture.actual_away_score}`
-                        : '–'}
-                </TableCell>
-                <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDayTime(fixture_date)}</TableCell>
-                <TableCell align="center" sx={{ width: 140, fontSize: '0.875rem', color: 'text.secondary' }}>
-                    {!gameStarted && allowAskAi && (
-                        <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={handleAskAi}
-                            disabled={askingAi}
-                            sx={{ mb: 0.5 }}
-                        >
-                            {askingAi ? '…' : 'Ask AI'}
-                        </Button>
-                    )}
-                    <div>{askingAi ? 'Getting suggestion…' : rowStatus}</div>
-                    {message && (
-                        <Typography variant="caption" display="block" sx={{ mt: 0.5, maxWidth: 200, textAlign: 'left' }}>
-                            {message.text}
-                        </Typography>
-                    )}
-                </TableCell>
-            </TableRow>
+                    </TableCell>
+                    <TableCell align="center" sx={{ width: 80, fontSize: '0.875rem', color: 'text.secondary' }}>
+                        {fixture.actual_home_score != null && fixture.actual_away_score != null
+                            ? `${fixture.actual_home_score}–${fixture.actual_away_score}`
+                            : '–'}
+                    </TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDayTime(fixture_date)}</TableCell>
+                    <TableCell align="center" sx={{ width: 140, fontSize: '0.875rem', color: 'text.secondary' }}>
+                        {!gameStarted && allowAskAi && (
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={handleAskAi}
+                                disabled={askingAi}
+                                sx={{ mb: 0.5 }}
+                            >
+                                {askingAi ? '…' : 'Ask AI'}
+                            </Button>
+                        )}
+                        <div>{askingAi ? 'Getting suggestion…' : rowStatus}</div>
+                        {message && (
+                            <Typography variant="caption" display="block" sx={{ mt: 0.5, maxWidth: 200, textAlign: 'left' }}>
+                                {message.text}
+                            </Typography>
+                        )}
+                    </TableCell>
+                </TableRow>
+                <TableRow>
+                    <TableCell colSpan={8} sx={{ py: 0, borderBottom: formOpen ? undefined : 'none' }}>
+                        <Collapse in={formOpen} timeout="auto" unmountOnExit>
+                            <Box sx={{ backgroundColor: 'rgba(216, 240, 240, 0.25)', borderTop: '1px solid rgba(26, 71, 42, 0.08)' }}>
+                                <MatchContextPanel fixtureId={id} />
+                            </Box>
+                        </Collapse>
+                    </TableCell>
+                </TableRow>
+            </React.Fragment>
         )
     }
 

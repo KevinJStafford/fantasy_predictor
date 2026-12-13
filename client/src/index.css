@@ -7,7 +7,7 @@
   --brand-mint: #d8f0f0;
   --brand-header-bg: #ffffff;
   --brand-bg: #fafafa;
-  --landing-font: "DM Sans", "Roboto", "Helvetica", "Arial", sans-serif;
+  --landing-font: "DM Sans", "Helvetica", "Arial", sans-serif;
 }
 
 body {
@@ -40,4 +40,10 @@ body {
 
 .landing-marquee-track:hover {
   animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-marquee-track {
+    animation: none;
+  }
 }

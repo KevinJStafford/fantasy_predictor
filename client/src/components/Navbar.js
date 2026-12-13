@@ -87,8 +87,8 @@ function Navbar() {
             position="sticky"
             elevation={0}
             sx={{
-                backgroundColor: 'rgba(255, 255, 255, 0.85)',
-                backdropFilter: 'blur(12px)',
+                backgroundColor: { xs: '#ffffff', sm: 'rgba(255, 255, 255, 0.85)' },
+                backdropFilter: { xs: 'none', sm: 'blur(12px)' },
                 borderBottom: '1px solid rgba(0, 0, 0, 0.06)',
                 overflow: 'hidden',
             }}
