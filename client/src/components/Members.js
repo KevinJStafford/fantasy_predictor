@@ -10,6 +10,7 @@ import {
 import EditIcon from '@mui/icons-material/Edit'
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings'
 import { apiUrl, authenticatedFetch } from '../utils/api'
+import { getToken, redirectToLogin, TOKEN_KEY } from '../utils/auth'
 import {
     applyLeagueCompetitionToState,
     competitionSlugForLeagueView,
@@ -81,6 +82,7 @@ function Members() {
     const [loadingPredictions, setLoadingPredictions] = useState(false)
     // Admin: current user and league with members/roles
     const [currentUser, setCurrentUser] = useState(null)
+    const [sessionState, setSessionState] = useState(() => (getToken() ? 'checking' : 'anonymous'))
     const [leagueDetail, setLeagueDetail] = useState(null)
     const [deleteLeagueDialog, setDeleteLeagueDialog] = useState(false)
     const [deletingLeague, setDeletingLeague] = useState(false)
@@ -141,16 +143,57 @@ function Members() {
         }
     }, [location.search, history])
 
-    // Fetch current user
+    const sendToLogin = React.useCallback(() => {
+        redirectToLogin(history, { next: `${location.pathname}${location.search}` })
+    }, [history, location.pathname, location.search])
+
+    // Confirm the session before painting the league. A cached snapshot is not a login.
     useEffect(() => {
+        if (!getToken()) {
+            sendToLogin()
+            return
+        }
+        let cancelled = false
         authenticatedFetch('/api/v1/authorized')
-            .then(res => res.ok ? res.json() : null)
-            .then(user => setCurrentUser(user))
-            .catch(() => setCurrentUser(null))
-    }, [])
+            .then((res) => {
+                if (cancelled) return null
+                if (res.status === 401 || res.status === 404) {
+                    sendToLogin()
+                    return null
+                }
+                if (!res.ok) {
+                    setSessionState('error')
+                    return null
+                }
+                return res.json()
+            })
+            .then((user) => {
+                if (cancelled || !user?.id) return
+                setCurrentUser(user)
+                setSessionState('ready')
+            })
+            .catch(() => {
+                if (!cancelled) setSessionState('error')
+            })
+        return () => { cancelled = true }
+    }, [sendToLogin])
+
+    // Another tab logged out or cleared the token. sessionStorage is per-tab, so drop it here too.
+    useEffect(() => {
+        const onStorage = (event) => {
+            const tokenCleared = event.key === TOKEN_KEY && !event.newValue
+            const storageCleared = event.key === null && !getToken()
+            if (tokenCleared || storageCleared) {
+                sendToLogin()
+            }
+        }
+        window.addEventListener('storage', onStorage)
+        return () => window.removeEventListener('storage', onStorage)
+    }, [sendToLogin])
 
     // Hydrate league from snapshot, then refresh from API (members/roles + silent score refresh for admins)
     useEffect(() => {
+        if (sessionState !== 'ready') return
         if (!leagueId) {
             setLeagueDetail(null)
             return
@@ -204,6 +247,10 @@ function Members() {
             })
             .catch((err) => {
                 if (err?.name === 'AbortError') return
+                if (err?.status === 401 || err?.auth) {
+                    sendToLogin()
+                    return
+                }
                 if (!cached) setLeagueDetail(null)
                 if (err?.status === 403 || err?.status === 404) {
                     history.push('/leagues')
@@ -214,7 +261,7 @@ function Members() {
             abort.abort()
             if (leagueOpsAbortRef.current === abort) leagueOpsAbortRef.current = null
         }
-    }, [leagueId, history])
+    }, [leagueId, history, sessionState, sendToLogin])
 
     // Fetch supported competitions (leagues) for predictions
     useEffect(() => {
@@ -252,6 +299,7 @@ function Members() {
 
     // On league page load: run check-results once competition is known. (Admin sync runs in league-fetch effect.)
     useEffect(() => {
+        if (sessionState !== 'ready') return
         if (!leagueId || !effectiveCompetition) return
         const abort = new AbortController()
         authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST', signal: abort.signal })
@@ -264,7 +312,7 @@ function Members() {
                 if (err?.name === 'AbortError') return
             })
         return () => abort.abort()
-    }, [leagueId, effectiveCompetition])
+    }, [leagueId, effectiveCompetition, sessionState])
 
     // Refetch admin member predictions when member or round changes (ensures mobile Select always loads correct member's picks)
     useEffect(() => {
@@ -496,12 +544,17 @@ function Members() {
         const url = leagueId ? `/api/v1/predictions?league_id=${leagueId}` : '/api/v1/predictions'
         authenticatedFetch(url)
         .then(response => {
+            if (response.status === 401) {
+                sendToLogin()
+                return null
+            }
             if (!response.ok) {
                 throw new Error('Failed to fetch predictions')
             }
             return response.json()
         })
         .then(data => {
+            if (!data) return
             console.log('Predictions fetched:', data)
             console.log('Debug info:', data.debug)
             const preds = data.predictions || []
@@ -525,12 +578,17 @@ function Members() {
         const roundQ = round != null ? `&round=${round}` : ''
         authenticatedFetch(`/api/v1/leagues/${leagueId}/leaderboard?t=${Date.now()}${roundQ}`)
             .then(response => {
+                if (response.status === 401) {
+                    sendToLogin()
+                    return null
+                }
                 if (!response.ok) {
                     throw new Error('Failed to fetch leaderboard')
                 }
                 return response.json()
             })
             .then(data => {
+                if (!data) return
                 setLeaderboard(data.leaderboard || [])
                 setLeaderboardScope(data.scope || 'full_season')
                 setLeaderboardCurrentRound(data.current_round ?? null)
@@ -554,7 +612,13 @@ function Members() {
                 setLeagueDetail(league || null)
                 applyLeagueCompetitionToState(league, setSelectedCompetition)
             })
-            .catch(() => setLeagueDetail(null))
+            .catch((err) => {
+                if (err?.status === 401 || err?.auth) {
+                    sendToLogin()
+                    return
+                }
+                setLeagueDetail(null)
+            })
         fetchLeaderboard()
     }
 
@@ -855,6 +919,7 @@ function Members() {
     // Load the default week once per league + competition. Later league-detail
     // refreshes must not swap the pick table out from under an in-progress edit.
     useEffect(() => {
+        if (sessionState !== 'ready') return
         const hasLeagueInUrl = /\bleague=\d+/.test(location.search)
         if (hasLeagueInUrl && !leagueId) return
         if (leagueId && !effectiveCompetition) return
@@ -864,15 +929,16 @@ function Members() {
         getAvailableRounds()
         getPredictions()
         loadCurrentRoundAndFixtures()
-    }, [leagueId, effectiveCompetition, location.search])
+    }, [leagueId, effectiveCompetition, location.search, sessionState])
 
     // When user selects a different week from dropdown (weekly leagues), refetch leaderboard for that week
     useEffect(() => {
+        if (sessionState !== 'ready') return
         if (leagueId && leaderboardScope === 'weekly' && gameWeek) {
             const roundNum = parseInt(gameWeek, 10)
             if (!Number.isNaN(roundNum)) fetchLeaderboard(roundNum)
         }
-    }, [gameWeek, leaderboardScope, leagueId])
+    }, [gameWeek, leaderboardScope, leagueId, sessionState])
 
     const handleDropdownChange = (e) => {
         const selectedValue = e.target.value;
@@ -884,6 +950,23 @@ function Members() {
         }
     }
 
+
+    if (sessionState !== 'ready') {
+        return (
+            <>
+                <Navbar />
+                <Box sx={{ px: { xs: 1.5, sm: 3 }, pt: 3 }}>
+                    {sessionState === 'error' ? (
+                        <Alert severity="error">
+                            Could not verify your session. Check your connection and refresh the page.
+                        </Alert>
+                    ) : (
+                        <Typography>Checking your session…</Typography>
+                    )}
+                </Box>
+            </>
+        )
+    }
 
     return (
         <>

@@ -7,8 +7,10 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import { useFormik } from 'formik';
 import { useState, useEffect, useRef } from 'react';
+import { useHistory } from 'react-router-dom';
 import * as yup from 'yup';
 import { authenticatedFetch } from '../utils/api';
+import { getToken, redirectToLogin } from '../utils/auth';
 import MatchContextPanel from './MatchContextPanel';
 
 const scoreFieldSx = {
@@ -48,6 +50,7 @@ const parseUtcDate = (value) => {
 }
 
 function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRow, allowAskAi = false, leagueId = null }) {
+    const history = useHistory()
     const {fixture_round, fixture_date, fixture_home_team, fixture_away_team, id} = fixture
     const [message, setMessage] = useState(null)
     const [saving, setSaving] = useState(false)
@@ -120,6 +123,11 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
         onSubmit: (values) => {
             // Never send if game has started (defense in depth; inputs are already disabled)
             if (gameStarted) return
+            const returnTo = `${window.location.pathname}${window.location.search}`
+            if (!getToken()) {
+                redirectToLogin(history, { next: returnTo })
+                return
+            }
             const submittedHome = parseInt(values.home_team_score, 10)
             const submittedAway = parseInt(values.away_team_score, 10)
             setSaving(true)
@@ -135,6 +143,10 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                 })
             })
             .then(response => {
+                if (response.status === 401) {
+                    redirectToLogin(history, { next: returnTo })
+                    return null
+                }
                 if (!response.ok) {
                     return response.json().then(err => {
                         throw new Error(err.error || 'Failed to save prediction')
@@ -142,7 +154,8 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                 }
                 return response.json()
             })
-            .then(() => {
+            .then((saved) => {
+                if (!saved) return
                 const current = valuesRef.current
                 // A newer edit arrived while this request was in flight. Leave those digits alone.
                 if (
