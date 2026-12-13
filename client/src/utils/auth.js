@@ -4,7 +4,28 @@
 import { clearLeaguesSnapshot } from './leaguesSnapshot'
 import { clearCurrentUserSnapshot } from './currentUserSnapshot'
 
-const TOKEN_KEY = 'fantasy_predictor_token';
+export const TOKEN_KEY = 'fantasy_predictor_token';
+
+export const SESSION_EXPIRED_FLASH = {
+    type: 'error',
+    text: 'Your session expired. Please log in again.',
+};
+
+/**
+ * Clear the session and open the login screen.
+ * `next` is a same-origin path (including query) to return to after login.
+ */
+export const redirectToLogin = (history, { next } = {}) => {
+    const returnTo = typeof next === 'string' && next.startsWith('/') && !next.startsWith('//')
+        ? next
+        : '';
+    removeToken();
+    history.replace({
+        pathname: '/login',
+        search: returnTo ? `?next=${encodeURIComponent(returnTo)}` : '',
+        state: { flash: SESSION_EXPIRED_FLASH },
+    });
+};
 
 export const saveToken = (token) => {
     if (token) {

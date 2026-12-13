@@ -122,27 +122,37 @@ export function refreshUserLeagues(authenticatedFetch) {
 }
 
 /**
- * Fetch a single league by id; updates snapshot entry. Throws with .status 403|404 when not allowed.
+ * Fetch a single league by id; updates snapshot entry. Throws with .status 401|403|404 when not allowed.
  */
 export function fetchLeagueById(authenticatedFetch, leagueId, options = {}) {
     const id = Number(leagueId)
     if (!id) return Promise.resolve(null)
     return authenticatedFetch(`/api/v1/leagues/${id}`, { signal: options.signal })
         .then((res) =>
-            res.json().then((data) => ({
-                ok: res.ok,
-                status: res.status,
-                data,
-            }))
+            res.json()
+                .catch(() => ({}))
+                .then((data) => ({
+                    ok: res.ok,
+                    status: res.status,
+                    data: data || {},
+                }))
         )
         .then(({ ok, status, data }) => {
+            if (status === 401) {
+                const err = new Error(data.error || 'User not authenticated')
+                err.status = 401
+                err.auth = true
+                throw err
+            }
             if (status === 404 || status === 403) {
                 const err = new Error(data.error || 'League not found')
                 err.status = status
                 throw err
             }
             if (!ok) {
-                throw new Error(data.error || 'Failed to load league')
+                const err = new Error(data.error || 'Failed to load league')
+                err.status = status
+                throw err
             }
             const league = data.league || null
             if (league) upsertLeagueInSnapshot(league)
