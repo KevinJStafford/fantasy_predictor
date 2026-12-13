@@ -233,7 +233,7 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                 >
                     <TableCell sx={{ width: 40, px: 0.5 }}>
                         <IconButton
-                            aria-label={formOpen ? 'Hide form' : 'Show last 5 and head to head'}
+                            aria-label={formOpen ? 'Hide form' : 'Show last 5 form'}
                             aria-expanded={formOpen}
                             size="small"
                             onClick={() => setFormOpen((open) => !open)}
