@@ -391,7 +391,7 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                         {actualScore && (
                             <Chip
                                 size="small"
-                                label={`FT ${actualScore}`}
+                                label={fixture.is_completed ? `FT ${actualScore}` : actualScore}
                                 sx={{
                                     height: 24,
                                     fontWeight: 700,
