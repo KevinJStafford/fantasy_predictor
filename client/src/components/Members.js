@@ -175,32 +175,6 @@ function Members() {
                 } else if (league) {
                     setSelectedCompetition('eng.1')
                 }
-                if (league?.is_admin) {
-                    const comp = league.competition_slug || competitionSlugForLeagueView(leagueId, league, selectedCompetition) || 'eng.1'
-                    authenticatedFetch('/api/v1/fixtures/sync-scores?' + new URLSearchParams({
-                        competition: comp,
-                        scores_only: 'true',
-                    }).toString(), {
-                        method: 'GET',
-                        signal,
-                    })
-                        .then(res => res.ok ? res.json() : res.json().then(err => { throw new Error(err.error || 'Sync failed') }))
-                        .then(data => {
-                            if (signal.aborted) return
-                            if (data?.error) throw new Error(data.error)
-                            return authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST', signal })
-                        })
-                        .then(() => {
-                            if (signal.aborted) return
-                            getPredictions({ silent: true })
-                            fetchLeaderboard(null, { silent: true })
-                            getAvailableRounds()
-                            loadCurrentRoundAndFixtures({ preserveSelection: true })
-                        })
-                        .catch((err) => {
-                            if (err?.name === 'AbortError') return
-                        })
-                }
             })
             .catch((err) => {
                 if (err?.name === 'AbortError') return
@@ -250,21 +224,31 @@ function Members() {
             .finally(() => setLoadingStandings(false))
     }, [effectiveCompetition])
 
-    // On league page load: run check-results once competition is known. (Admin sync runs in league-fetch effect.)
+    // Score sync and result checks hit external APIs and rewrite rows. Let the
+    // stored tables paint first, then refresh in the background.
     useEffect(() => {
         if (!leagueId || !effectiveCompetition) return
-        const abort = new AbortController()
-        authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST', signal: abort.signal })
-            .then(() => {
-                if (abort.signal.aborted) return
-                getPredictions({ silent: true })
-                fetchLeaderboard(null, { silent: true })
-            })
-            .catch((err) => {
-                if (err?.name === 'AbortError') return
-            })
-        return () => abort.abort()
-    }, [leagueId, effectiveCompetition])
+        let cancelled = false
+        const timer = setTimeout(() => {
+            if (cancelled) return
+            if (isAdmin) {
+                refreshScores({ silent: true })
+                return
+            }
+            authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST' })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((data) => {
+                    if (cancelled || !data?.results_updated) return
+                    getPredictions({ silent: true })
+                    fetchLeaderboard(null, { silent: true })
+                })
+                .catch(() => {})
+        }, 1500)
+        return () => {
+            cancelled = true
+            clearTimeout(timer)
+        }
+    }, [leagueId, effectiveCompetition, isAdmin])
 
     // Refetch admin member predictions when member or round changes (ensures mobile Select always loads correct member's picks)
     useEffect(() => {
@@ -299,11 +283,25 @@ function Members() {
 
     /** Load the default game week: the lowest week that has not fully completed yet (week 1
      *  before GW1, then week 2 after GW1, etc.). */
+    function showFixtureList(fixturesData) {
+        const fixturesList = Array.isArray(fixturesData) ? fixturesData : []
+        const sorted = [...fixturesList].sort((a, b) => {
+            const ad = a?.fixture_date ? new Date(a.fixture_date).getTime() : Number.POSITIVE_INFINITY
+            const bd = b?.fixture_date ? new Date(b.fixture_date).getTime() : Number.POSITIVE_INFINITY
+            return ad - bd
+        })
+        setFilteredFixtures(sorted)
+        setLoadingFixtures(false)
+    }
+
     function loadCurrentRoundAndFixtures({ preserveSelection = false } = {}) {
+        const loadId = ++fixturesReqRef.current
+        if (!preserveSelection) setLoadingFixtures(true)
         const compQ = effectiveCompetition ? `&competition=${encodeURIComponent(effectiveCompetition)}` : ''
-        fetch(apiUrl('/api/v1/fixtures/current-round') + '?t=' + Date.now() + compQ, { cache: 'no-store' })
+        fetch(apiUrl('/api/v1/fixtures/current-round?include=fixtures&t=') + Date.now() + compQ, { cache: 'no-store' })
         .then(response => response.ok ? response.json() : { round: null })
         .then(data => {
+            if (fixturesReqRef.current !== loadId) return
             const selected = preserveSelection ? gameWeekRef.current : ''
             if (selected) {
                 getFixtures(parseInt(selected, 10), { background: true })
@@ -311,16 +309,21 @@ function Members() {
             }
             const round = data.round != null ? String(data.round) : ''
             setGameWeek(round)
-            if (round) {
+            if (Array.isArray(data.fixtures)) {
+                showFixtureList(data.fixtures)
+            } else if (round) {
                 getFixtures(parseInt(round, 10))
             } else {
                 setFilteredFixtures([])
+                setLoadingFixtures(false)
             }
         })
         .catch(() => {
+            if (fixturesReqRef.current !== loadId) return
             if (preserveSelection && gameWeekRef.current) return
             setGameWeek('')
             setFilteredFixtures([])
+            setLoadingFixtures(false)
         })
     }
 
@@ -336,13 +339,7 @@ function Members() {
             })
             .then(fixturesData => {
                 if (fixturesReqRef.current !== reqId) return
-                const fixturesList = Array.isArray(fixturesData) ? fixturesData : []
-                const sorted = [...fixturesList].sort((a, b) => {
-                    const ad = a?.fixture_date ? new Date(a.fixture_date).getTime() : Number.POSITIVE_INFINITY
-                    const bd = b?.fixture_date ? new Date(b.fixture_date).getTime() : Number.POSITIVE_INFINITY
-                    return ad - bd
-                })
-                setFilteredFixtures(sorted)
+                showFixtureList(fixturesData)
             })
             .catch(error => {
                 console.error('Error fetching fixtures:', error)
@@ -360,6 +357,7 @@ function Members() {
             competition: effectiveCompetition || 'eng.1',
             scores_only: 'true',
         })
+        if (!silent) params.set('force', 'true')
         const pathWithQuery = '/api/v1/fixtures/sync-scores?' + params.toString()
         if (!silent) {
             setSyncing(true)
@@ -385,8 +383,13 @@ function Members() {
                     })
                 }
                 return authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST' })
+                    .then((res) => (res.ok ? res.json() : {}))
+                    .then((check) => ({ scores: data, check }))
             })
-            .then(() => {
+            .then(({ scores, check }) => {
+                const scoresChanged = (scores?.fixtures_updated ?? scores?.updated ?? 0) > 0
+                const resultsChanged = (check?.results_updated || 0) > 0
+                if (silent && !scoresChanged && !resultsChanged) return
                 getPredictions({ silent: true })
                 fetchLeaderboard(null, { silent: true })
                 if (leagueId) getAvailableRounds()

@@ -846,60 +846,8 @@ def _team_last_n_form(completed_fixtures, team_name, n=5):
     }
 
 
-def _h2h_record(completed_fixtures, home_team, away_team, limit=5):
-    """Head-to-head between home_team and away_team from completed fixtures (newest first for recent)."""
-    meetings = []
-    home_wins = away_wins = draws = 0
-    for f in completed_fixtures:
-        f_home, f_away = f.fixture_home_team, f.fixture_away_team
-        same_way = _teams_match_for_form(f_home, home_team) and _teams_match_for_form(f_away, away_team)
-        flipped = _teams_match_for_form(f_home, away_team) and _teams_match_for_form(f_away, home_team)
-        if not same_way and not flipped:
-            continue
-        hs, as_ = f.actual_home_score, f.actual_away_score
-        if hs > as_:
-            winner_side = 'home'
-        elif as_ > hs:
-            winner_side = 'away'
-        else:
-            winner_side = 'draw'
-            draws += 1
-
-        # Count from perspective of the upcoming fixture's home/away teams
-        if winner_side == 'draw':
-            pass
-        elif same_way:
-            if winner_side == 'home':
-                home_wins += 1
-            else:
-                away_wins += 1
-        else:  # flipped venues
-            if winner_side == 'home':
-                away_wins += 1  # away_team was home and won
-            else:
-                home_wins += 1  # home_team was away and won
-
-        meetings.append({
-            'home_team': f_home,
-            'away_team': f_away,
-            'home_score': hs,
-            'away_score': as_,
-            'date': f.fixture_date.isoformat() if f.fixture_date else None,
-            'fixture_id': f.id,
-            'winner': winner_side,
-        })
-
-    return {
-        'played': len(meetings),
-        'home_wins': home_wins,
-        'away_wins': away_wins,
-        'draws': draws,
-        'recent': meetings[:limit],
-    }
-
-
 def _fixture_context_payload(fixture, last_n=5):
-    """Build form + H2H payload for a fixture using completed results in the same competition/season."""
+    """Build last-N form for each team from completed results in the same competition/season."""
     home_team = fixture.fixture_home_team
     away_team = fixture.fixture_away_team
     competition = fixture.competition_slug or 'eng.1'
@@ -921,7 +869,7 @@ def _fixture_context_payload(fixture, last_n=5):
             or_(Fixture.fixture_date.is_(None), Fixture.fixture_date < fixture.fixture_date)
         )
 
-    # Newest first for form/H2H scanning
+    # Newest first for form scanning
     completed = q.order_by(Fixture.fixture_date.desc()).all()
 
     return {
@@ -930,7 +878,6 @@ def _fixture_context_payload(fixture, last_n=5):
         'away_team': away_team,
         'home_form': _team_last_n_form(completed, home_team, n=last_n),
         'away_form': _team_last_n_form(completed, away_team, n=last_n),
-        'h2h': _h2h_record(completed, home_team, away_team, limit=last_n),
     }
 
 
@@ -1050,6 +997,33 @@ def _fetch_standings_football_data(competition_code):
     return out, competition_name
 
 
+_STANDINGS_CACHE = {}
+_STANDINGS_CACHE_TTL_SEC = 600
+
+
+def _cached_standings(competition):
+    hit = _STANDINGS_CACHE.get(competition)
+    if not hit:
+        return None
+    expires_at, payload = hit
+    if expires_at < datetime.now(timezone.utc).timestamp():
+        return None
+    return payload
+
+
+def _store_standings(competition, payload):
+    _STANDINGS_CACHE[competition] = (
+        datetime.now(timezone.utc).timestamp() + _STANDINGS_CACHE_TTL_SEC,
+        payload,
+    )
+
+
+def _standings_response(payload):
+    resp = make_response(payload, 200)
+    resp.headers['Cache-Control'] = 'public, max-age=300'
+    return resp
+
+
 @app.route('/api/v1/standings', methods=['GET'])
 def get_standings():
     """Fetch league table from external API. Query: ?competition=slug (default eng.1). No standings for fifa.world."""
@@ -1057,17 +1031,23 @@ def get_standings():
         return make_response({'error': 'Standings unavailable (requests not available).'}, 503)
     competition = (request.args.get('competition') or 'eng.1').strip()
     if competition == 'fifa.world':
-        return make_response({'standings': [], 'competition_name': 'FIFA World Cup', 'matchweek': None}, 200)
+        return _standings_response({'standings': [], 'competition_name': 'FIFA World Cup', 'matchweek': None})
+    if not request.args.get('refresh'):
+        cached = _cached_standings(competition)
+        if cached is not None:
+            return _standings_response(cached)
     try:
         comp = next((c for c in SUPPORTED_COMPETITIONS if c.get('slug') == competition), None)
         if comp and comp.get('source') == 'football_data' and comp.get('football_data_code'):
             standings_list, comp_name = _fetch_standings_football_data(comp['football_data_code'])
             if standings_list is not None:
-                return make_response({
+                payload = {
                     'matchweek': None,
                     'standings': standings_list,
                     'competition_name': comp_name or comp.get('name', 'League'),
-                }, 200)
+                }
+                _store_standings(competition, payload)
+                return _standings_response(payload)
             return make_response({'error': 'Could not fetch standings (check FOOTBALL_DATA_ORG_API_KEY or competition has no table).', 'standings': [], 'competition_name': comp.get('name', '')}, 502)
         if comp and comp.get('source') == 'espn':
             # ESPN leagues (La Liga, Ligue 1, MLS): no standings API in this app
@@ -1096,11 +1076,13 @@ def get_standings():
                 'goalDifference': (overall.get('goalsFor', 0) or 0) - (overall.get('goalsAgainst', 0) or 0),
                 'points': overall.get('points', 0),
             })
-        return make_response({
+        payload = {
             'matchweek': matchweek,
             'standings': standings,
             'competition_name': 'Premier League',
-        }, 200)
+        }
+        _store_standings(competition, payload)
+        return _standings_response(payload)
     except requests.RequestException as e:
         return make_response({'error': f'Could not fetch standings: {str(e)}'}, 502)
     except (KeyError, IndexError, TypeError) as e:
@@ -1108,7 +1090,7 @@ def get_standings():
 
 @app.route('/api/v1/fixtures/<int:fixture_id>/context', methods=['GET'])
 def get_fixture_context(fixture_id):
-    """Return each team's last 5 results (W/D/L) and head-to-head for a fixture (current season)."""
+    """Return each team's last 5 results (W/D/L) for a fixture (current season)."""
     try:
         fixture = Fixture.query.get(fixture_id)
         if not fixture:
@@ -2363,6 +2345,43 @@ def sync_fixtures():
         # Return JSON error response
         return make_response({'error': str(e), 'type': type(e).__name__, 'details': error_details.split('\n')[-5:]}, 500)
 
+def _fixture_in_competition(fixture, competition_slug):
+    if not competition_slug:
+        return True
+    slug = getattr(fixture, 'competition_slug', None)
+    if competition_slug == 'eng.1':
+        return slug in ('eng.1', None, '')
+    return slug == competition_slug
+
+
+def _team_lookup_keys(name):
+    """Keys that cover exact, case-insensitive, alias, and normalized matching."""
+    raw = (name or '').strip().lower()
+    norm = _normalize_team_name(name)
+    canon = _TEAM_ALIASES.get(norm, norm)
+    folded = _normalize_team_name_for_match(name)
+    return {k for k in (raw, norm, canon, folded) if k}
+
+
+def _fixtures_matching_index(fixtures_list, competition_slug):
+    """Map team-name keys to fixtures. Reused while the same list is scanned in a loop."""
+    cached = getattr(_fixtures_matching_index, '_cached', None)
+    if cached and cached[0] is fixtures_list and cached[1] == competition_slug:
+        return cached[2]
+    index = {}
+    for fixture in fixtures_list:
+        if not fixture or not fixture.fixture_home_team or not fixture.fixture_away_team:
+            continue
+        if not _fixture_in_competition(fixture, competition_slug):
+            continue
+        homes = _team_lookup_keys(fixture.fixture_home_team)
+        aways = _team_lookup_keys(fixture.fixture_away_team)
+        for key in ((h, a) for h in homes for a in aways):
+            index.setdefault(key, []).append(fixture)
+    _fixtures_matching_index._cached = (fixtures_list, competition_slug, index)
+    return index
+
+
 def _fixture_for_game(game, competition_slug=None, fixtures_list=None):
     """Find the fixture matching a game's home/away teams. If competition_slug is given (e.g. from
     league context), prefer the fixture in that competition so Championship/Bundesliga etc.
@@ -2372,16 +2391,17 @@ def _fixture_for_game(game, competition_slug=None, fixtures_list=None):
     resolving many games in a loop."""
     # If we have a pre-loaded list, use it for all fallbacks (no DB hits in loop).
     if fixtures_list is not None:
+        index = _fixtures_matching_index(fixtures_list, competition_slug)
+        seen = set()
         matching_fixtures = []
-        for f in fixtures_list:
-            if not _fixture_matches_game(f, game.home_team, game.away_team):
-                continue
-            if competition_slug:
-                if competition_slug == 'eng.1' and (f.competition_slug not in ('eng.1', None, '')):
+        for key in ((h, a) for h in _team_lookup_keys(game.home_team) for a in _team_lookup_keys(game.away_team)):
+            for fixture in index.get(key, ()):
+                if id(fixture) in seen:
                     continue
-                if competition_slug != 'eng.1' and f.competition_slug != competition_slug:
+                if not _fixture_matches_game(fixture, game.home_team, game.away_team):
                     continue
-            matching_fixtures.append(f)
+                seen.add(id(fixture))
+                matching_fixtures.append(fixture)
         # The same home/away pairing repeats every season. Prefer the fixture
         # whose kickoff aligns with the stored prediction date.
         for f in matching_fixtures:
@@ -2496,6 +2516,7 @@ class PredictionsResource(Resource):
             predictions = []
             fixtures_found = 0
             fixtures_completed = 0
+            results_changed = False
             
             for game in user_games:
                 fixture = _fixture_for_game(game, competition_slug, fixtures_list=all_fixtures)
@@ -2524,10 +2545,12 @@ class PredictionsResource(Resource):
                         if game.game_result != computed:
                             game.game_result = computed
                             db.session.add(game)
+                            results_changed = True
                         prediction_data['game_result'] = computed
                     elif game.game_result:
                         game.game_result = None
                         db.session.add(game)
+                        results_changed = True
                 else:
                     prediction_data['fixture'] = None
                     # Debug: print first few unmatched
@@ -2536,7 +2559,8 @@ class PredictionsResource(Resource):
                 
                 predictions.append(prediction_data)
             
-            db.session.commit()
+            if results_changed:
+                db.session.commit()
             
             print(f"DEBUG GET predictions: Total predictions: {len(predictions)}, Fixtures found: {fixtures_found}, Completed: {fixtures_completed}")
             
@@ -2785,6 +2809,22 @@ Predict the full-time score. Consider table position, form, and home advantage. 
         return make_response({'error': str(e)}, 500)
 
 
+_SCORE_SYNC_AT = {}
+_SCORE_SYNC_TTL_SEC = 180
+
+
+def _score_sync_is_recent(competition_slug):
+    last = _SCORE_SYNC_AT.get(competition_slug)
+    if last is None:
+        return False
+    return (datetime.now(timezone.utc).timestamp() - last) < _SCORE_SYNC_TTL_SEC
+
+
+def _mark_score_sync(competition_slug):
+    if competition_slug:
+        _SCORE_SYNC_AT[competition_slug] = datetime.now(timezone.utc).timestamp()
+
+
 @app.route('/api/v1/fixtures/sync-scores', methods=['POST', 'GET'])
 def sync_fixture_scores():
     """
@@ -2803,11 +2843,23 @@ def sync_fixture_scores():
             competition_slug = (request.args.get('competition') or request.args.get('league_slug') or '').strip()
             api_url = request.args.get('api_url') or os.getenv('EXTERNAL_FIXTURES_API_URL')
             scores_only = _parse_bool_param(request.args.get('scores_only'))
+            force = _parse_bool_param(request.args.get('force'))
         else:
             data = request.get_json() or {}
             competition_slug = (data.get('competition') or data.get('league_slug') or '').strip()
             api_url = data.get('api_url') or os.getenv('EXTERNAL_FIXTURES_API_URL')
             scores_only = _parse_bool_param(data.get('scores_only'))
+            force = _parse_bool_param(data.get('force'))
+
+        # Page loads ask for scores constantly. A recent sync is enough; the refresh button passes force.
+        if competition_slug and scores_only and not force and _score_sync_is_recent(competition_slug):
+            return make_response({
+                'message': 'Scores were synced recently',
+                'skipped': True,
+                'fixtures_updated': 0,
+                'updated': 0,
+                'scores_only': True,
+            }, 200)
         
         # All leagues (including Premier League eng.1) use competition=slug; football-data.org or ESPN.
         if competition_slug:
@@ -2821,6 +2873,7 @@ def sync_fixture_scores():
                 if err:
                     return make_response({'error': err}, 500)
                 db.session.commit()
+                _mark_score_sync(competition_slug)
                 return make_response({
                     'message': f'Scores synced for {competition_slug} (football-data.org)',
                     'added': added,
@@ -2837,6 +2890,7 @@ def sync_fixture_scores():
                 if err:
                     return make_response({'error': err}, 500)
                 db.session.commit()
+                _mark_score_sync(competition_slug)
                 return make_response({
                     'message': f'Scores synced for {competition_slug} (ESPN)',
                     'added': added,
