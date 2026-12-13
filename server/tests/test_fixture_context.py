@@ -1,4 +1,4 @@
-"""Tests for GET /api/v1/fixtures/<id>/context (last-5 form + H2H)."""
+"""Tests for GET /api/v1/fixtures/<id>/context (last-5 form)."""
 from datetime import datetime
 
 from config import app, db
@@ -16,24 +16,20 @@ def _clear_fixtures():
     db.session.commit()
 
 
-def test_fixture_context_last_five_and_h2h(client):
+def test_fixture_context_last_five(client):
     _ensure_fixture_table()
     with app.app_context():
         _clear_fixtures()
-        # Prior completed games for Arsenal (newest among these is most recent form)
         past = [
-            # Arsenal form building: L, D, W, W, W (chrono) → results left-to-right oldest→newest
-            ('Arsenal', 'Everton', 0, 1, datetime(2025, 9, 1)),   # L
-            ('Brighton', 'Arsenal', 1, 1, datetime(2025, 9, 8)),  # D
-            ('Arsenal', 'Tottenham', 2, 0, datetime(2025, 9, 15)),  # W
-            ('Chelsea', 'Arsenal', 0, 1, datetime(2025, 9, 22)),  # W + H2H
-            ('Arsenal', 'Liverpool', 3, 1, datetime(2025, 9, 29)),  # W
-            # Chelsea extras so they have form too
+            # Arsenal form: L, D, W, W, W (chrono) → results left-to-right oldest→newest
+            ('Arsenal', 'Everton', 0, 1, datetime(2025, 9, 1)),
+            ('Brighton', 'Arsenal', 1, 1, datetime(2025, 9, 8)),
+            ('Arsenal', 'Tottenham', 2, 0, datetime(2025, 9, 15)),
+            ('Chelsea', 'Arsenal', 0, 1, datetime(2025, 9, 22)),
+            ('Arsenal', 'Liverpool', 3, 1, datetime(2025, 9, 29)),
             ('Chelsea', 'Fulham', 2, 0, datetime(2025, 9, 10)),
             ('Newcastle', 'Chelsea', 1, 0, datetime(2025, 9, 17)),
             ('Chelsea', 'West Ham', 1, 1, datetime(2025, 9, 24)),
-            # Older H2H
-            ('Arsenal', 'Chelsea', 2, 2, datetime(2025, 8, 20)),
         ]
         for home, away, hs, aw, dt in past:
             db.session.add(
@@ -68,12 +64,7 @@ def test_fixture_context_last_five_and_h2h(client):
     assert data['home_form']['results'] == ['L', 'D', 'W', 'W', 'W']
     assert len(data['home_form']['matches']) == 5
     assert data['away_form']['results'][-1] in ('W', 'D', 'L')
-    assert data['h2h']['played'] == 2
-    # Aug 20 draw + Sep 22 Chelsea 0-1 Arsenal → Arsenal (home) wins 1, draws 1, Chelsea wins 0
-    assert data['h2h']['home_wins'] == 1
-    assert data['h2h']['draws'] == 1
-    assert data['h2h']['away_wins'] == 0
-    assert len(data['h2h']['recent']) == 2
+    assert 'h2h' not in data
 
     with app.app_context():
         Fixture.__table__.drop(db.engine, checkfirst=True)

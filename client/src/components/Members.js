@@ -888,7 +888,20 @@ function Members() {
     return (
         <>
         <Navbar />
-        <Box component="div" sx={{ px: 2, pr: { xs: 2, sm: 3, md: 4 }, pt: 2 }}>
+        <Box
+            component="div"
+            sx={{
+                px: { xs: 1.5, sm: 2, md: 3 },
+                pr: { xs: 1.5, sm: 3, md: 4 },
+                pt: 2,
+                pb: 4,
+                minHeight: '70vh',
+                background: (theme) =>
+                    theme.palette.mode === 'dark'
+                        ? 'linear-gradient(180deg, rgba(22,32,25,0.95) 0%, rgba(14,22,18,0) 280px)'
+                        : 'linear-gradient(180deg, rgba(216,240,240,0.55) 0%, rgba(250,250,250,0) 280px)',
+            }}
+        >
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Button 
@@ -918,39 +931,74 @@ function Members() {
             </Alert>
         )}
         
-        <Box sx={{ mb: 2, display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Typography variant="h6" component="label">League:</Typography>
+        <Box
+            sx={{
+                mb: 3,
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 2,
+                alignItems: 'center',
+                p: 2,
+                borderRadius: 3,
+                backgroundColor: 'background.paper',
+                border: '1px solid',
+                borderColor: 'divider',
+            }}
+        >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'success.main' }}>
+                    Competition
+                </Typography>
                 {leagueDetail?.competition_slug ? (
-                    <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                    <Typography variant="body1" sx={{ fontWeight: 600, color: 'text.primary' }}>
                         {competitions.find(c => c.slug === leagueDetail.competition_slug)?.name || leagueDetail.competition_slug}
                     </Typography>
                 ) : (
-                    <select
-                        value={selectedCompetition}
-                        onChange={(e) => setSelectedCompetition(e.target.value)}
-                        style={{ padding: '8px', fontSize: '16px', minWidth: '180px' }}
-                    >
-                        {competitions.length ? competitions.map(c => (
-                            <option key={c.slug} value={c.slug}>{c.name}</option>
-                        )) : (
-                            <option value="eng.1">English Premier League</option>
-                        )}
-                    </select>
+                    <FormControl size="small" sx={{ minWidth: 200 }}>
+                        <Select
+                            value={selectedCompetition}
+                            onChange={(e) => setSelectedCompetition(e.target.value)}
+                            displayEmpty
+                            sx={{
+                                backgroundColor: (theme) =>
+                                    theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.25)' : 'background.default',
+                                color: 'text.primary',
+                                '& .MuiOutlinedInput-notchedOutline': { borderColor: 'divider' },
+                                '& .MuiSvgIcon-root': { color: 'text.secondary' },
+                            }}
+                        >
+                            {(competitions.length ? competitions : [{ slug: 'eng.1', name: 'English Premier League' }]).map(c => (
+                                <MenuItem key={c.slug} value={c.slug}>{c.name}</MenuItem>
+                            ))}
+                        </Select>
+                    </FormControl>
                 )}
             </Box>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Typography variant="h6" component="label">{weekOrDayLabel}:</Typography>
-                <select
-                    value={gameWeek}
-                    onChange={handleDropdownChange}
-                    style={{ padding: '8px', fontSize: '16px', minWidth: '150px' }}
-                >
-                    <option value="">-- Select {isWorldCup ? 'Day' : 'Week'} --</option>
-                    {availableRounds.map(round => (
-                        <option key={round} value={round}>{weekOrDayTitle(round)}</option>
-                    ))}
-                </select>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'success.main' }}>
+                    {weekOrDayLabel}
+                </Typography>
+                <FormControl size="small" sx={{ minWidth: 160 }}>
+                    <Select
+                        value={gameWeek === '' || gameWeek == null ? '' : String(gameWeek)}
+                        onChange={handleDropdownChange}
+                        displayEmpty
+                        sx={{
+                            backgroundColor: (theme) =>
+                                theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.25)' : 'background.default',
+                            color: 'text.primary',
+                            '& .MuiOutlinedInput-notchedOutline': { borderColor: 'divider' },
+                            '& .MuiSvgIcon-root': { color: 'text.secondary' },
+                        }}
+                    >
+                        <MenuItem value="">
+                            <em>Select {isWorldCup ? 'Day' : 'Week'}</em>
+                        </MenuItem>
+                        {availableRounds.map(round => (
+                            <MenuItem key={round} value={String(round)}>{weekOrDayTitle(round)}</MenuItem>
+                        ))}
+                    </Select>
+                </FormControl>
             </Box>
         </Box>
 
@@ -970,60 +1018,61 @@ function Members() {
             <Grid item xs={12} md={7} sx={{ pl: { md: 2 } }}>
                 {gameWeek ? (
                     <>
-                        <Typography variant="h5" component="h2" sx={{ mb: 2, textAlign: 'center', fontWeight: 600 }}>
-                            {weekOrDayTitle(gameWeek)}
-                        </Typography>
+                        <Box sx={{ mb: 2.5, textAlign: 'center' }}>
+                            <Typography
+                                variant="h5"
+                                component="h2"
+                                sx={{
+                                    fontWeight: 700,
+                                    color: 'success.main',
+                                    letterSpacing: '-0.02em',
+                                }}
+                            >
+                                {weekOrDayTitle(gameWeek)}
+                            </Typography>
+                            <Box
+                                sx={{
+                                    mx: 'auto',
+                                    mt: 1,
+                                    width: 56,
+                                    height: 4,
+                                    borderRadius: 999,
+                                    background: 'linear-gradient(90deg, #ff6c26, #f93d3a)',
+                                }}
+                            />
+                        </Box>
 
                         {loadingFixtures ? (
                             <Typography variant="body1">Loading fixtures...</Typography>
                         ) : filteredFixtures.length > 0 ? (
-                            <TableContainer component={Paper} sx={{ mb: 2 }}>
-                                <Table size="small" aria-label="predictions">
-                                    <TableHead>
-                                        <TableRow sx={{ backgroundColor: 'primary.light' }}>
-                                            <TableCell sx={{ width: 40, px: 0.5 }} aria-label="Form" />
-                                            <TableCell sx={{ fontWeight: 700, fontSize: '1rem' }}>Home</TableCell>
-                                            <TableCell align="center" sx={{ width: 90, fontWeight: 700, fontSize: '1rem' }}>Score</TableCell>
-                                            <TableCell sx={{ fontWeight: 700, fontSize: '1rem' }}>Away</TableCell>
-                                            <TableCell align="center" sx={{ width: 90, fontWeight: 700, fontSize: '1rem' }}>Score</TableCell>
-                                            <TableCell align="center" sx={{ width: 80, fontWeight: 700, fontSize: '1rem' }}>Actual</TableCell>
-                                            <TableCell sx={{ fontWeight: 700, fontSize: '1rem' }}>Day/Time</TableCell>
-                                            <TableCell align="center" sx={{ width: 80, fontWeight: 700, fontSize: '1rem' }}>Status</TableCell>
-                                        </TableRow>
-                                    </TableHead>
-                                    <TableBody>
-                                        {filteredFixtures.map((fixture) => {
-                                            const norm = (s) => (String(s || '').toLowerCase().trim()
-                                                .replace(/&/g, ' and ')
-                                                .replace(/^afc\s+/, '').replace(/^fc\s+/, '')
-                                                .replace(/\s+fc\s*$/i, '').replace(/\s+afc\s*$/i, '')
-                                                .replace(/\s+/g, ' ')
-                                            )
-                                            const matchingPrediction = predictions.find(p =>
-                                                p.fixture && p.fixture.id && fixture.id && Number(p.fixture.id) === Number(fixture.id)
-                                            ) || predictions.find(p =>
-                                                p.home_team && p.away_team &&
-                                                fixture.fixture_home_team != null && fixture.fixture_away_team != null &&
-                                                norm(p.home_team) === norm(fixture.fixture_home_team) &&
-                                                norm(p.away_team) === norm(fixture.fixture_away_team)
-                                            )
-                                            return (
-                                                <Predictions
-                                                    key={fixture.id}
-                                                    fixture={fixture}
-                                                    existingPrediction={matchingPrediction}
-                                                    onPredictionSaved={(saved) => {
-                                                        setPredictions((prev) => mergeSavedPrediction(prev, saved))
-                                                    }}
-                                                    asTableRow
-                                                    allowAskAi={leagueDetail?.ai_predictions_enabled === true}
-                                                    leagueId={leagueId}
-                                                />
-                                            )
-                                        })}
-                                    </TableBody>
-                                </Table>
-                            </TableContainer>
+                            <Box
+                                aria-label="predictions"
+                                sx={{ mb: 2, display: 'flex', flexDirection: 'column', gap: 1.25 }}
+                            >
+                                {filteredFixtures.map((fixture) => {
+                                    const matchingPrediction = predictions.find(p =>
+                                        p.fixture && p.fixture.id && fixture.id && Number(p.fixture.id) === Number(fixture.id)
+                                    ) || predictions.find(p =>
+                                        p.home_team && p.away_team &&
+                                        fixture.fixture_home_team != null && fixture.fixture_away_team != null &&
+                                        normTeam(p.home_team) === normTeam(fixture.fixture_home_team) &&
+                                        normTeam(p.away_team) === normTeam(fixture.fixture_away_team)
+                                    )
+                                    return (
+                                        <Predictions
+                                            key={fixture.id}
+                                            fixture={fixture}
+                                            existingPrediction={matchingPrediction}
+                                            onPredictionSaved={(saved) => {
+                                                setPredictions((prev) => mergeSavedPrediction(prev, saved))
+                                            }}
+                                            asTableRow
+                                            allowAskAi={leagueDetail?.ai_predictions_enabled === true}
+                                            leagueId={leagueId}
+                                        />
+                                    )
+                                })}
+                            </Box>
                         ) : (
                             <Typography variant="body1" sx={{ mt: 2 }}>
                                 No fixtures found for {isWorldCup ? 'day' : 'week'} {gameWeek}. Please sync fixtures first.

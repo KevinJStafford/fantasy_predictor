@@ -1,8 +1,19 @@
 import * as React from 'react'
 import Navbar from './Navbar'
-import {useEffect, useState, useCallback} from 'react'
-import { Container, Typography, Button, Box, Alert, Card, CardContent, Grid, Dialog, DialogTitle, DialogContent, DialogActions, TextField, FormControl, FormControlLabel, Radio, RadioGroup, Checkbox, Link, Snackbar } from '@mui/material'
+import { useEffect, useState, useCallback } from 'react'
+import {
+    Container, Typography, Button, Box, Alert, Dialog, DialogTitle, DialogContent, DialogActions,
+    TextField, FormControl, FormControlLabel, Radio, RadioGroup, Checkbox, Link, Snackbar, Chip, Stack,
+    InputAdornment, Select, MenuItem,
+} from '@mui/material'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
+import GroupsIcon from '@mui/icons-material/Groups'
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward'
+import AddIcon from '@mui/icons-material/Add'
+import SearchIcon from '@mui/icons-material/Search'
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
+import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined'
+import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings'
 import { useHistory, useLocation, Link as RouterLink } from 'react-router-dom'
 import { authenticatedFetch } from '../utils/api'
 import { removeToken } from '../utils/auth'
@@ -12,6 +23,182 @@ import {
     upsertLeagueInSnapshot,
 } from '../utils/leaguesSnapshot'
 import { fetchCurrentUser } from '../utils/currentUserSnapshot'
+
+function competitionLabel(slug, competitions) {
+    if (!slug) return 'Premier League'
+    const found = competitions.find((c) => c.slug === slug)
+    return found?.name || slug
+}
+
+function scopeLabel(scope) {
+    return scope === 'weekly' ? 'Weekly board' : 'Season board'
+}
+
+function LeagueRow({
+    league,
+    competitions,
+    onOpen,
+    onCopyShare,
+    secondaryAction,
+}) {
+    const memberCount = league.member_count ?? league.members?.length ?? 0
+    const open = !!league.is_open
+    const rowClickable = typeof onOpen === 'function'
+
+    return (
+        <Box
+            role={rowClickable ? 'button' : undefined}
+            tabIndex={rowClickable ? 0 : undefined}
+            onClick={rowClickable ? onOpen : undefined}
+            onKeyDown={rowClickable ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onOpen()
+                }
+            } : undefined}
+            sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: '1fr auto' },
+                gap: { xs: 1.5, sm: 2 },
+                alignItems: 'center',
+                p: { xs: 2, sm: 2.25 },
+                pl: { xs: 2, sm: 2.5 },
+                borderRadius: 3,
+                backgroundColor: 'background.paper',
+                border: '1px solid',
+                borderColor: 'divider',
+                borderLeft: '4px solid',
+                borderLeftColor: 'primary.main',
+                cursor: rowClickable ? 'pointer' : 'default',
+                transition: 'transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease',
+                boxShadow: (theme) =>
+                    theme.palette.mode === 'dark'
+                        ? '0 1px 2px rgba(0, 0, 0, 0.35)'
+                        : '0 1px 2px rgba(26, 71, 42, 0.04)',
+                ...(rowClickable ? {
+                    '&:hover': {
+                        transform: 'translateY(-2px)',
+                        borderColor: 'rgba(255, 108, 38, 0.45)',
+                        borderLeftColor: 'primary.main',
+                        boxShadow: (theme) =>
+                            theme.palette.mode === 'dark'
+                                ? '0 10px 28px rgba(0, 0, 0, 0.45)'
+                                : '0 10px 28px rgba(26, 71, 42, 0.1)',
+                    },
+                    '&:focus-visible': {
+                        outline: '2px solid',
+                        outlineColor: 'primary.main',
+                        outlineOffset: 2,
+                    },
+                } : {}),
+            }}
+        >
+            <Box sx={{ minWidth: 0 }}>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 0.75 }}>
+                    <Typography
+                        variant="h6"
+                        component="h2"
+                        sx={{
+                            fontWeight: 700,
+                            color: 'success.main',
+                            letterSpacing: '-0.02em',
+                            lineHeight: 1.25,
+                        }}
+                    >
+                        {league.name}
+                    </Typography>
+                    {league.is_admin && (
+                        <Chip
+                            size="small"
+                            icon={<AdminPanelSettingsIcon sx={{ fontSize: '14px !important' }} />}
+                            label="Admin"
+                            sx={{
+                                height: 24,
+                                fontWeight: 700,
+                                backgroundColor: 'rgba(255, 108, 38, 0.12)',
+                                color: 'primary.dark',
+                                '& .MuiChip-icon': { color: 'primary.main' },
+                            }}
+                        />
+                    )}
+                </Stack>
+
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
+                    <Chip
+                        size="small"
+                        label={competitionLabel(league.competition_slug, competitions)}
+                        sx={{
+                            height: 24,
+                            fontWeight: 600,
+                            backgroundColor: 'success.light',
+                            color: 'success.main',
+                        }}
+                    />
+                    <Chip
+                        size="small"
+                        label={scopeLabel(league.leaderboard_scope)}
+                        variant="outlined"
+                        sx={{ height: 24, fontWeight: 600, borderColor: 'rgba(26,71,42,0.2)' }}
+                    />
+                    <Chip
+                        size="small"
+                        icon={open ? <PublicOutlinedIcon /> : <LockOutlinedIcon />}
+                        label={open ? 'Open' : 'Invite only'}
+                        variant="outlined"
+                        sx={{ height: 24, fontWeight: 600, borderColor: 'rgba(26,71,42,0.2)' }}
+                    />
+                </Stack>
+
+                <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontWeight: 600 }}
+                    >
+                        <GroupsIcon sx={{ fontSize: 18, color: 'success.main' }} />
+                        {memberCount} {memberCount === 1 ? 'member' : 'members'}
+                    </Typography>
+                    {league.invite_code && (
+                        <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace', letterSpacing: '0.06em' }}>
+                            {league.invite_code}
+                        </Typography>
+                    )}
+                </Stack>
+            </Box>
+
+            <Stack
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                justifyContent={{ xs: 'flex-start', sm: 'flex-end' }}
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+            >
+                {secondaryAction}
+                {league.invite_code && onCopyShare && (
+                    <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<ContentCopyIcon />}
+                        onClick={() => onCopyShare(league)}
+                    >
+                        Share
+                    </Button>
+                )}
+                {rowClickable && (
+                    <Button
+                        size="small"
+                        variant="contained"
+                        endIcon={<ArrowForwardIcon />}
+                        onClick={onOpen}
+                    >
+                        Enter
+                    </Button>
+                )}
+            </Stack>
+        </Box>
+    )
+}
 
 function Leagues() {
     const [leagues, setLeagues] = useState([])
@@ -59,7 +246,6 @@ function Leagues() {
         fetchLeagues()
     }, [])
 
-    // When visiting /leagues?join=CODE (e.g. from share link /join/CODE), open join dialog with code pre-filled
     useEffect(() => {
         const params = new URLSearchParams(location.search)
         const joinCode = params.get('join')
@@ -82,8 +268,8 @@ function Leagues() {
 
     useEffect(() => {
         authenticatedFetch('/api/v1/competitions')
-            .then(res => res.ok ? res.json() : { competitions: [] })
-            .then(data => setCompetitions(data.competitions || []))
+            .then((res) => (res.ok ? res.json() : { competitions: [] }))
+            .then((data) => setCompetitions(data.competitions || []))
             .catch(() => setCompetitions([]))
     }, [])
 
@@ -97,13 +283,13 @@ function Leagues() {
         }
         setError(null)
         refreshUserLeagues(authenticatedFetch)
-            .then((leagues) => {
-                setLeagues(leagues)
+            .then((nextLeagues) => {
+                setLeagues(nextLeagues)
                 loadCurrentUser()
             })
-            .catch((error) => {
-                console.error('Error fetching leagues:', error)
-                if (error?.auth) {
+            .catch((err) => {
+                console.error('Error fetching leagues:', err)
+                if (err?.auth) {
                     removeToken()
                     history.push('/login', {
                         state: {
@@ -116,7 +302,7 @@ function Leagues() {
                     return
                 }
                 if (!cached.length) {
-                    setError(error.message || 'Failed to load leagues. Please try again.')
+                    setError(err.message || 'Failed to load leagues. Please try again.')
                 }
             })
             .finally(() => {
@@ -128,8 +314,8 @@ function Leagues() {
         history.push(`/player?league=${leagueId}`)
     }
 
-    function getShareLink(inviteCode) {
-        return `${window.location.origin}/join/${encodeURIComponent(inviteCode)}`
+    function getShareLink(code) {
+        return `${window.location.origin}/join/${encodeURIComponent(code)}`
     }
 
     function handleCopyShareLink(league) {
@@ -149,8 +335,8 @@ function Leagues() {
         const q = (search ?? '').trim()
         const url = q ? `/api/v1/leagues/open?q=${encodeURIComponent(q)}` : '/api/v1/leagues/open'
         authenticatedFetch(url)
-            .then(res => res.ok ? res.json() : { leagues: [] })
-            .then(data => setOpenLeagues(data.leagues || []))
+            .then((res) => (res.ok ? res.json() : { leagues: [] }))
+            .then((data) => setOpenLeagues(data.leagues || []))
             .catch(() => setOpenLeagues([]))
             .finally(() => setLoadingOpenLeagues(false))
     }, [])
@@ -177,26 +363,26 @@ function Leagues() {
             body: JSON.stringify({
                 invite_code: inviteCode.trim(),
                 display_name: joinDisplayName.trim(),
+            }),
+        })
+            .then((res) => res.json())
+            .then((data) => {
+                if (data.league) {
+                    upsertLeagueInSnapshot(data.league)
+                    setJoinDialogOpen(false)
+                    setInviteCode('')
+                    setJoinDisplayName('')
+                    setJoinError(null)
+                    fetchLeagues()
+                    fetchOpenLeagues()
+                } else {
+                    setJoinError(data.error || 'Failed to join league')
+                }
             })
-        })
-        .then(res => res.json())
-        .then(data => {
-            if (data.league) {
-                upsertLeagueInSnapshot(data.league)
-                setJoinDialogOpen(false)
-                setInviteCode('')
-                setJoinDisplayName('')
-                setJoinError(null)
-                fetchLeagues()
-                fetchOpenLeagues()
-            } else {
-                setJoinError(data.error || 'Failed to join league')
-            }
-        })
-        .catch(err => {
-            console.error('Error joining league:', err)
-            setJoinError('Failed to join league. Please try again.')
-        })
+            .catch((err) => {
+                console.error('Error joining league:', err)
+                setJoinError('Failed to join league. Please try again.')
+            })
     }
 
     function handleCreateLeagueSubmit() {
@@ -212,17 +398,17 @@ function Leagues() {
         authenticatedFetch('/api/v1/leagues', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+            body: JSON.stringify({
                 name: createName.trim(),
                 display_name: createDisplayName.trim(),
                 is_open: createIsOpen,
                 leaderboard_scope: createLeaderboardScope,
                 competition_slug: createCompetition,
                 ai_predictions_enabled: createAiPredictionsEnabled,
-            })
+            }),
         })
-            .then(res => res.json())
-            .then(data => {
+            .then((res) => res.json())
+            .then((data) => {
                 if (data.league) {
                     upsertLeagueInSnapshot(data.league)
                     setCreateDialogOpen(false)
@@ -237,7 +423,7 @@ function Leagues() {
                     setCreateError(data.error || 'Failed to create league')
                 }
             })
-            .catch(err => {
+            .catch((err) => {
                 console.error('Error creating league:', err)
                 setCreateError('Failed to create league. Please try again.')
             })
@@ -252,10 +438,10 @@ function Leagues() {
         authenticatedFetch(`/api/v1/leagues/${joinOpenLeagueId}/join`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ display_name: joinOpenDisplayName.trim() })
+            body: JSON.stringify({ display_name: joinOpenDisplayName.trim() }),
         })
-            .then(res => res.json())
-            .then(data => {
+            .then((res) => res.json())
+            .then((data) => {
                 if (data.league) {
                     upsertLeagueInSnapshot(data.league)
                     setJoinOpenLeagueId(null)
@@ -272,324 +458,391 @@ function Leagues() {
     return (
         <>
             <Navbar />
-            <Container maxWidth="md" sx={{ mt: 4, mb: 4 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
-                    <Box>
-                        <Typography variant="h4" component="h1">
-                            My Leagues
-                        </Typography>
-                        {(currentUser?.email || leagues.length > 0) && (
-                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                                Signed in as{' '}
-                                <Link component={RouterLink} to="/profile" variant="body2" sx={{ fontWeight: 500 }}>
-                                    {currentUser?.email || 'your account'}
-                                </Link>
-                            </Typography>
-                        )}
-                    </Box>
-                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                        <Button variant="contained" color="primary" onClick={() => { setCreateError(null); setCreateDialogOpen(true); }}>
-                            Create League
-                        </Button>
-                        <Button variant="outlined" color="primary" onClick={handleJoinLeague}>
-                            Join with Code
-                        </Button>
-                    </Box>
-                </Box>
-                
-                {error && (
-                    <Alert severity="error" sx={{ mb: 2 }}>
-                        {error}
-                    </Alert>
-                )}
-
-                {pageFlash && (
-                    <Alert
-                        severity={pageFlash.type === 'error' ? 'error' : 'info'}
-                        sx={{ mb: 2 }}
-                        onClose={() => setPageFlash(null)}
+            <Box
+                sx={{
+                    minHeight: 'calc(100vh - 64px)',
+                    background: (theme) =>
+                        theme.palette.mode === 'dark'
+                            ? 'linear-gradient(180deg, rgba(22,32,25,0.95) 0%, rgba(14,22,18,0) 320px)'
+                            : 'linear-gradient(180deg, rgba(216,240,240,0.7) 0%, rgba(250,250,250,0) 320px)',
+                    pb: 6,
+                }}
+            >
+                <Container maxWidth="md" sx={{ pt: { xs: 3, sm: 4 } }}>
+                    <Box
+                        sx={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: { xs: 'stretch', sm: 'flex-end' },
+                            flexDirection: { xs: 'column', sm: 'row' },
+                            gap: 2,
+                            mb: 3,
+                        }}
                     >
-                        {pageFlash.text}
-                    </Alert>
-                )}
-
-                {loading ? (
-                    <Typography variant="body1">Loading leagues...</Typography>
-                ) : leagues.length === 0 ? (
-                    <Box sx={{ mt: 4, textAlign: 'center' }}>
-                        <Typography variant="h6" gutterBottom>
-                            You're not in any leagues yet
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                            Create a league, browse open leagues, or join one with an invite code.
-                        </Typography>
-                        <Box sx={{ display: 'flex', gap: 2, justifyContent: 'center', flexWrap: 'wrap' }}>
-                            <Button variant="contained" color="primary" onClick={() => setCreateDialogOpen(true)}>
-                                Create League
+                        <Box>
+                            <Typography
+                                component="p"
+                                sx={{
+                                    fontSize: '0.7rem',
+                                    fontWeight: 700,
+                                    letterSpacing: '0.16em',
+                                    textTransform: 'uppercase',
+                                    color: 'primary.main',
+                                    mb: 0.75,
+                                }}
+                            >
+                                Fantasy Predictor
+                            </Typography>
+                            <Typography
+                                variant="h4"
+                                component="h1"
+                                sx={{ fontWeight: 700, color: 'success.main', letterSpacing: '-0.02em' }}
+                            >
+                                Your leagues
+                            </Typography>
+                            <Box
+                                sx={{
+                                    width: 48,
+                                    height: 4,
+                                    borderRadius: 999,
+                                    background: 'linear-gradient(90deg, #ff6c26, #f93d3a)',
+                                    mt: 1.5,
+                                    mb: 1,
+                                }}
+                            />
+                            {(currentUser?.email || leagues.length > 0) && (
+                                <Typography variant="body2" color="text.secondary">
+                                    Signed in as{' '}
+                                    <Link component={RouterLink} to="/profile" variant="body2" sx={{ fontWeight: 600 }}>
+                                        {currentUser?.email || 'your account'}
+                                    </Link>
+                                </Typography>
+                            )}
+                        </Box>
+                        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                            <Button
+                                variant="contained"
+                                color="primary"
+                                startIcon={<AddIcon />}
+                                onClick={() => {
+                                    setCreateError(null)
+                                    setCreateDialogOpen(true)
+                                }}
+                            >
+                                Create league
                             </Button>
                             <Button variant="outlined" color="primary" onClick={handleJoinLeague}>
-                                Join with Code
+                                Join with code
                             </Button>
-                        </Box>
+                        </Stack>
                     </Box>
-                ) : (
-                    <Grid container spacing={2} sx={{ mt: 2 }}>
-                        {leagues.map(league => (
-                            <Grid item xs={12} sm={6} md={4} key={league.id}>
-                                <Card 
-                                    sx={{ 
-                                        cursor: 'pointer',
-                                        '&:hover': {
-                                            boxShadow: 6
-                                        }
-                                    }}
-                                    onClick={() => handleLeagueClick(league.id)}
-                                >
-                                    <CardContent>
-                                        <Typography variant="h6" component="h2">
-                                            {league.name}
-                                        </Typography>
-                                        <Typography variant="body2" color="text.secondary">
-                                            {league.members?.length || 0} members
-                                        </Typography>
-                                        {league.invite_code && (
-                                            <Box
-                                                sx={{ mt: 1, cursor: 'pointer' }}
-                                                onClick={(e) => { e.stopPropagation(); handleCopyShareLink(league); }}
-                                                onMouseDown={(e) => e.stopPropagation()}
-                                                role="button"
-                                                tabIndex={0}
-                                                aria-label="Copy share link"
-                                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); handleCopyShareLink(league); } }}
-                                            >
-                                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-                                                    Code: {league.invite_code}
-                                                </Typography>
-                                                <Button
-                                                    size="small"
-                                                    variant="outlined"
-                                                    startIcon={<ContentCopyIcon />}
-                                                    component="span"
-                                                    sx={{ textTransform: 'none', pointerEvents: 'none' }}
-                                                >
-                                                    Copy share link
-                                                </Button>
-                                            </Box>
-                                        )}
-                                    </CardContent>
-                                </Card>
-                            </Grid>
-                        ))}
-                        <Grid item xs={12} sm={6} md={4}>
-                            <Card 
-                                sx={{ 
-                                    cursor: 'pointer',
-                                    border: '2px dashed',
-                                    borderColor: 'divider',
-                                    '&:hover': {
-                                        borderColor: 'primary.main',
-                                        bgcolor: 'action.hover'
+
+                    {error && (
+                        <Alert severity="error" sx={{ mb: 2 }}>
+                            {error}
+                        </Alert>
+                    )}
+
+                    {pageFlash && (
+                        <Alert
+                            severity={pageFlash.type === 'error' ? 'error' : 'info'}
+                            sx={{ mb: 2 }}
+                            onClose={() => setPageFlash(null)}
+                        >
+                            {pageFlash.text}
+                        </Alert>
+                    )}
+
+                    {loading ? (
+                        <Typography variant="body1">Loading leagues…</Typography>
+                    ) : leagues.length === 0 ? (
+                        <Box
+                            sx={{
+                                mt: 1,
+                                mb: 4,
+                                p: { xs: 3, sm: 4 },
+                                textAlign: 'center',
+                                borderRadius: 4,
+                                backgroundColor: 'background.paper',
+                                border: '1px solid',
+                                borderColor: 'divider',
+                            }}
+                        >
+                            <Typography variant="h5" sx={{ fontWeight: 700, color: 'success.main', mb: 1 }}>
+                                No leagues yet
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary" sx={{ mb: 3, maxWidth: 420, mx: 'auto' }}>
+                                Create a private league for your crew, join with an invite code, or browse open leagues below.
+                            </Typography>
+                            <Stack direction="row" spacing={1.5} justifyContent="center" flexWrap="wrap" useFlexGap>
+                                <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateDialogOpen(true)}>
+                                    Create league
+                                </Button>
+                                <Button variant="outlined" color="primary" onClick={handleJoinLeague}>
+                                    Join with code
+                                </Button>
+                            </Stack>
+                        </Box>
+                    ) : (
+                        <Stack spacing={1.5} sx={{ mb: 2 }}>
+                            {leagues.map((league) => (
+                                <LeagueRow
+                                    key={league.id}
+                                    league={league}
+                                    competitions={competitions}
+                                    onOpen={() => handleLeagueClick(league.id)}
+                                    onCopyShare={handleCopyShareLink}
+                                />
+                            ))}
+                            <Box
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => setCreateDialogOpen(true)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault()
+                                        setCreateDialogOpen(true)
                                     }
                                 }}
-                                onClick={() => setCreateDialogOpen(true)}
+                                sx={{
+                                    p: 2.5,
+                                    borderRadius: 3,
+                                    border: '2px dashed rgba(255, 108, 38, 0.45)',
+                                    backgroundColor: 'rgba(255, 108, 38, 0.04)',
+                                    textAlign: 'center',
+                                    cursor: 'pointer',
+                                    transition: 'background-color 160ms ease, border-color 160ms ease',
+                                    '&:hover': {
+                                        backgroundColor: 'rgba(255, 108, 38, 0.09)',
+                                        borderColor: 'primary.main',
+                                    },
+                                }}
                             >
-                                <CardContent sx={{ textAlign: 'center', py: 4 }}>
-                                    <Typography variant="h6" color="text.secondary">
-                                        + Create New League
-                                    </Typography>
-                                </CardContent>
-                            </Card>
-                        </Grid>
-                    </Grid>
-                )}
+                                <Typography sx={{ fontWeight: 700, color: 'primary.main', display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                                    <AddIcon fontSize="small" /> Create another league
+                                </Typography>
+                            </Box>
+                        </Stack>
+                    )}
 
-                {/* Browse open leagues */}
-                <Box sx={{ mt: 4 }}>
-                    <Typography variant="h5" component="h2" sx={{ mb: 2 }}>
-                        Browse open leagues
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                        Search and join leagues that are open to everyone. New signups are automatically added to open leagues.
-                    </Typography>
-                    <TextField
-                        size="small"
-                        placeholder="Search open leagues by name..."
-                        value={openLeaguesSearch}
-                        onChange={(e) => setOpenLeaguesSearch(e.target.value)}
-                        sx={{ mb: 2, maxWidth: 360 }}
-                        fullWidth
-                    />
-                    {loadingOpenLeagues ? (
-                        <Typography variant="body2" color="text.secondary">Loading...</Typography>
-                    ) : openLeagues.length === 0 ? (
-                        <Typography variant="body2" color="text.secondary">
-                            {openLeaguesSearch.trim() ? 'No open leagues match your search.' : 'No open leagues yet. Create one and set it to "Open to anyone".'}
+                    <Box sx={{ mt: 5 }}>
+                        <Typography
+                            variant="h5"
+                            component="h2"
+                            sx={{ fontWeight: 700, color: 'success.main', letterSpacing: '-0.02em', mb: 0.75 }}
+                        >
+                            Browse open leagues
                         </Typography>
-                    ) : (
-                        <Grid container spacing={2}>
-                            {openLeagues.map(league => (
-                                <Grid item xs={12} sm={6} md={4} key={league.id}>
-                                    <Card>
-                                        <CardContent>
-                                            <Typography variant="h6" component="h2">{league.name}</Typography>
-                                            <Typography variant="body2" color="text.secondary">
-                                                {league.member_count ?? league.members?.length ?? 0} members
-                                            </Typography>
-                                            {league.is_member ? (
-                                                <Button size="small" variant="outlined" sx={{ mt: 1 }} onClick={() => handleLeagueClick(league.id)}>
-                                                    Open
-                                                </Button>
-                                            ) : (
-                                                <Button size="small" variant="contained" color="primary" sx={{ mt: 1 }} onClick={() => { setJoinOpenLeagueId(league.id); setJoinOpenDisplayName(''); setJoinOpenError(null); }}>
+                        <Typography variant="body2" color="text.secondary" sx={{ mb: 2, maxWidth: 560 }}>
+                            Public leagues anyone can join. Search by name, then pick a display name to get in.
+                        </Typography>
+                        <TextField
+                            size="small"
+                            placeholder="Search open leagues…"
+                            value={openLeaguesSearch}
+                            onChange={(e) => setOpenLeaguesSearch(e.target.value)}
+                            sx={{ mb: 2, maxWidth: 420 }}
+                            fullWidth
+                            InputProps={{
+                                startAdornment: (
+                                    <InputAdornment position="start">
+                                        <SearchIcon sx={{ color: 'text.secondary' }} />
+                                    </InputAdornment>
+                                ),
+                            }}
+                        />
+                        {loadingOpenLeagues ? (
+                            <Typography variant="body2" color="text.secondary">Loading…</Typography>
+                        ) : openLeagues.length === 0 ? (
+                            <Typography variant="body2" color="text.secondary">
+                                {openLeaguesSearch.trim()
+                                    ? 'No open leagues match your search.'
+                                    : 'No open leagues yet. Create one and set it to “Open to anyone”.'}
+                            </Typography>
+                        ) : (
+                            <Stack spacing={1.25}>
+                                {openLeagues.map((league) => (
+                                    <LeagueRow
+                                        key={league.id}
+                                        league={league}
+                                        competitions={competitions}
+                                        onOpen={
+                                            league.is_member
+                                                ? () => handleLeagueClick(league.id)
+                                                : undefined
+                                        }
+                                        secondaryAction={
+                                            league.is_member ? null : (
+                                                <Button
+                                                    size="small"
+                                                    variant="contained"
+                                                    onClick={() => {
+                                                        setJoinOpenLeagueId(league.id)
+                                                        setJoinOpenDisplayName('')
+                                                        setJoinOpenError(null)
+                                                    }}
+                                                >
                                                     Join
                                                 </Button>
-                                            )}
-                                        </CardContent>
-                                    </Card>
-                                </Grid>
-                            ))}
-                        </Grid>
-                    )}
-                </Box>
-
-                {/* Create League Dialog */}
-                <Dialog open={createDialogOpen} onClose={() => setCreateDialogOpen(false)} maxWidth="sm" fullWidth>
-                    <DialogTitle>Create League</DialogTitle>
-                    <DialogContent>
-                        <TextField
-                            autoFocus
-                            margin="dense"
-                            label="League name"
-                            fullWidth
-                            variant="standard"
-                            value={createName}
-                            onChange={(e) => { setCreateName(e.target.value); setCreateError(null); }}
-                            sx={{ mt: 1 }}
-                        />
-                        <TextField
-                            margin="dense"
-                            label="Your display name for this league"
-                            placeholder="Unique in this league"
-                            fullWidth
-                            variant="standard"
-                            value={createDisplayName}
-                            onChange={(e) => { setCreateDisplayName(e.target.value); setCreateError(null); }}
-                            sx={{ mt: 2 }}
-                        />
-                        <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Who can join?</Typography>
-                        <RadioGroup row value={createIsOpen ? 'open' : 'invite'} onChange={(e) => setCreateIsOpen(e.target.value === 'open')}>
-                            <FormControlLabel value="open" control={<Radio />} label="Open to anyone (listed in Browse open leagues)" />
-                            <FormControlLabel value="invite" control={<Radio />} label="Invite only (share code to join)" />
-                        </RadioGroup>
-                        <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Real-world league to predict</Typography>
-                        <FormControl fullWidth variant="standard" sx={{ mt: 0.5, mb: 1 }}>
-                            <select
-                                value={createCompetition}
-                                onChange={(e) => setCreateCompetition(e.target.value)}
-                                style={{ padding: '8px 0', fontSize: '1rem', width: '100%', border: 'none', borderBottom: '1px solid rgba(0,0,0,0.42)', background: 'transparent' }}
-                            >
-                                {(competitions.length ? competitions : [{ slug: 'eng.1', name: 'English Premier League' }]).map(c => (
-                                    <option key={c.slug} value={c.slug}>{c.name}</option>
+                                            )
+                                        }
+                                    />
                                 ))}
-                            </select>
-                        </FormControl>
-                        <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Leaderboard</Typography>
-                        <RadioGroup row value={createLeaderboardScope} onChange={(e) => setCreateLeaderboardScope(e.target.value)}>
-                            <FormControlLabel value="full_season" control={<Radio />} label="Full season (total points)" />
-                            <FormControlLabel value="weekly" control={<Radio />} label="Weekly (week-by-week; track how many weeks each player wins)" />
-                        </RadioGroup>
-                        <FormControlLabel
-                            control={<Checkbox checked={createAiPredictionsEnabled} onChange={(e) => setCreateAiPredictionsEnabled(e.target.checked)} />}
-                            label="Enable Ask AI (AI score suggestions for predictions)"
-                            sx={{ display: 'block', mt: 2 }}
-                        />
-                        {createError && <Alert severity="error" sx={{ mt: 2 }}>{createError}</Alert>}
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={() => setCreateDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleCreateLeagueSubmit} variant="contained" color="primary">Create</Button>
-                    </DialogActions>
-                </Dialog>
-
-                {/* Join open league (display name) Dialog */}
-                <Dialog open={!!joinOpenLeagueId} onClose={() => { setJoinOpenLeagueId(null); setJoinOpenError(null); }} maxWidth="xs" fullWidth>
-                    <DialogTitle>Join league</DialogTitle>
-                    <DialogContent>
-                        <TextField
-                            autoFocus
-                            margin="dense"
-                            label="Your display name for this league"
-                            placeholder="Must be unique in this league"
-                            fullWidth
-                            variant="standard"
-                            value={joinOpenDisplayName}
-                            onChange={(e) => { setJoinOpenDisplayName(e.target.value); setJoinOpenError(null); }}
-                            sx={{ mt: 2 }}
-                        />
-                        {joinOpenError && <Alert severity="error" sx={{ mt: 2 }}>{joinOpenError}</Alert>}
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={() => setJoinOpenLeagueId(null)}>Cancel</Button>
-                        <Button onClick={handleJoinOpenLeagueSubmit} variant="contained" color="primary">Join</Button>
-                    </DialogActions>
-                </Dialog>
-
-                {/* Join League Dialog (invite code) */}
-                <Dialog open={joinDialogOpen} onClose={() => setJoinDialogOpen(false)}>
-                    <DialogTitle>Join League with Invite Code</DialogTitle>
-                    <DialogContent>
-                        <TextField
-                            autoFocus
-                            margin="dense"
-                            label="Invite Code"
-                            type="text"
-                            fullWidth
-                            variant="standard"
-                            value={inviteCode}
-                            onChange={(e) => {
-                                setInviteCode(e.target.value.toUpperCase())
-                                setJoinError(null)
-                            }}
-                            inputProps={{ 
-                                style: { textTransform: 'uppercase' },
-                                maxLength: 6
-                            }}
-                            sx={{ mt: 2 }}
-                        />
-                        <TextField
-                            margin="dense"
-                            label="Your display name for this league"
-                            placeholder="Must be unique in this league"
-                            type="text"
-                            fullWidth
-                            variant="standard"
-                            value={joinDisplayName}
-                            onChange={(e) => {
-                                setJoinDisplayName(e.target.value)
-                                setJoinError(null)
-                            }}
-                            sx={{ mt: 2 }}
-                        />
-                        {joinError && (
-                            <Alert severity="error" sx={{ mt: 2 }}>
-                                {joinError}
-                            </Alert>
+                            </Stack>
                         )}
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={() => setJoinDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleJoinSubmit} variant="contained" color="primary">Join</Button>
-                    </DialogActions>
-                </Dialog>
+                    </Box>
 
-                <Snackbar
-                    open={copySnackbarOpen}
-                    autoHideDuration={3000}
-                    onClose={() => setCopySnackbarOpen(false)}
-                    message="Share link copied to clipboard"
-                    anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-                />
-            </Container>
+                    <Dialog open={createDialogOpen} onClose={() => setCreateDialogOpen(false)} maxWidth="sm" fullWidth>
+                        <DialogTitle sx={{ fontWeight: 700, color: 'success.main' }}>Create league</DialogTitle>
+                        <DialogContent>
+                            <Stack spacing={2} sx={{ mt: 1 }}>
+                                <TextField
+                                    autoFocus
+                                    label="League name"
+                                    fullWidth
+                                    value={createName}
+                                    onChange={(e) => {
+                                        setCreateName(e.target.value)
+                                        setCreateError(null)
+                                    }}
+                                />
+                                <TextField
+                                    label="Your display name for this league"
+                                    placeholder="Unique in this league"
+                                    fullWidth
+                                    value={createDisplayName}
+                                    onChange={(e) => {
+                                        setCreateDisplayName(e.target.value)
+                                        setCreateError(null)
+                                    }}
+                                />
+                                <Box>
+                                    <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>Who can join?</Typography>
+                                    <RadioGroup
+                                        value={createIsOpen ? 'open' : 'invite'}
+                                        onChange={(e) => setCreateIsOpen(e.target.value === 'open')}
+                                    >
+                                        <FormControlLabel value="open" control={<Radio />} label="Open to anyone (listed under Browse open leagues)" />
+                                        <FormControlLabel value="invite" control={<Radio />} label="Invite only (share code to join)" />
+                                    </RadioGroup>
+                                </Box>
+                                <FormControl fullWidth>
+                                    <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>Competition to predict</Typography>
+                                    <Select
+                                        value={createCompetition}
+                                        onChange={(e) => setCreateCompetition(e.target.value)}
+                                    >
+                                        {(competitions.length ? competitions : [{ slug: 'eng.1', name: 'English Premier League' }]).map((c) => (
+                                            <MenuItem key={c.slug} value={c.slug}>{c.name}</MenuItem>
+                                        ))}
+                                    </Select>
+                                </FormControl>
+                                <Box>
+                                    <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>Leaderboard</Typography>
+                                    <RadioGroup
+                                        value={createLeaderboardScope}
+                                        onChange={(e) => setCreateLeaderboardScope(e.target.value)}
+                                    >
+                                        <FormControlLabel value="full_season" control={<Radio />} label="Full season (total points)" />
+                                        <FormControlLabel value="weekly" control={<Radio />} label="Weekly (track week winners)" />
+                                    </RadioGroup>
+                                </Box>
+                                <FormControlLabel
+                                    control={
+                                        <Checkbox
+                                            checked={createAiPredictionsEnabled}
+                                            onChange={(e) => setCreateAiPredictionsEnabled(e.target.checked)}
+                                        />
+                                    }
+                                    label="Enable Ask AI score suggestions"
+                                />
+                                {createError && <Alert severity="error">{createError}</Alert>}
+                            </Stack>
+                        </DialogContent>
+                        <DialogActions sx={{ px: 3, pb: 2 }}>
+                            <Button onClick={() => setCreateDialogOpen(false)}>Cancel</Button>
+                            <Button onClick={handleCreateLeagueSubmit} variant="contained" color="primary">Create</Button>
+                        </DialogActions>
+                    </Dialog>
+
+                    <Dialog
+                        open={!!joinOpenLeagueId}
+                        onClose={() => {
+                            setJoinOpenLeagueId(null)
+                            setJoinOpenError(null)
+                        }}
+                        maxWidth="xs"
+                        fullWidth
+                    >
+                        <DialogTitle sx={{ fontWeight: 700, color: 'success.main' }}>Join league</DialogTitle>
+                        <DialogContent>
+                            <TextField
+                                autoFocus
+                                margin="dense"
+                                label="Your display name for this league"
+                                placeholder="Must be unique in this league"
+                                fullWidth
+                                value={joinOpenDisplayName}
+                                onChange={(e) => {
+                                    setJoinOpenDisplayName(e.target.value)
+                                    setJoinOpenError(null)
+                                }}
+                                sx={{ mt: 1 }}
+                            />
+                            {joinOpenError && <Alert severity="error" sx={{ mt: 2 }}>{joinOpenError}</Alert>}
+                        </DialogContent>
+                        <DialogActions sx={{ px: 3, pb: 2 }}>
+                            <Button onClick={() => setJoinOpenLeagueId(null)}>Cancel</Button>
+                            <Button onClick={handleJoinOpenLeagueSubmit} variant="contained" color="primary">Join</Button>
+                        </DialogActions>
+                    </Dialog>
+
+                    <Dialog open={joinDialogOpen} onClose={() => setJoinDialogOpen(false)} maxWidth="xs" fullWidth>
+                        <DialogTitle sx={{ fontWeight: 700, color: 'success.main' }}>Join with invite code</DialogTitle>
+                        <DialogContent>
+                            <Stack spacing={2} sx={{ mt: 1 }}>
+                                <TextField
+                                    autoFocus
+                                    label="Invite code"
+                                    fullWidth
+                                    value={inviteCode}
+                                    onChange={(e) => {
+                                        setInviteCode(e.target.value.toUpperCase())
+                                        setJoinError(null)
+                                    }}
+                                    inputProps={{
+                                        style: { textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 },
+                                        maxLength: 6,
+                                    }}
+                                />
+                                <TextField
+                                    label="Your display name for this league"
+                                    placeholder="Must be unique in this league"
+                                    fullWidth
+                                    value={joinDisplayName}
+                                    onChange={(e) => {
+                                        setJoinDisplayName(e.target.value)
+                                        setJoinError(null)
+                                    }}
+                                />
+                                {joinError && <Alert severity="error">{joinError}</Alert>}
+                            </Stack>
+                        </DialogContent>
+                        <DialogActions sx={{ px: 3, pb: 2 }}>
+                            <Button onClick={() => setJoinDialogOpen(false)}>Cancel</Button>
+                            <Button onClick={handleJoinSubmit} variant="contained" color="primary">Join</Button>
+                        </DialogActions>
+                    </Dialog>
+
+                    <Snackbar
+                        open={copySnackbarOpen}
+                        autoHideDuration={3000}
+                        onClose={() => setCopySnackbarOpen(false)}
+                        message="Share link copied to clipboard"
+                        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+                    />
+                </Container>
+            </Box>
         </>
     )
 }

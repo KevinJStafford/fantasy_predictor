@@ -846,60 +846,8 @@ def _team_last_n_form(completed_fixtures, team_name, n=5):
     }
 
 
-def _h2h_record(completed_fixtures, home_team, away_team, limit=5):
-    """Head-to-head between home_team and away_team from completed fixtures (newest first for recent)."""
-    meetings = []
-    home_wins = away_wins = draws = 0
-    for f in completed_fixtures:
-        f_home, f_away = f.fixture_home_team, f.fixture_away_team
-        same_way = _teams_match_for_form(f_home, home_team) and _teams_match_for_form(f_away, away_team)
-        flipped = _teams_match_for_form(f_home, away_team) and _teams_match_for_form(f_away, home_team)
-        if not same_way and not flipped:
-            continue
-        hs, as_ = f.actual_home_score, f.actual_away_score
-        if hs > as_:
-            winner_side = 'home'
-        elif as_ > hs:
-            winner_side = 'away'
-        else:
-            winner_side = 'draw'
-            draws += 1
-
-        # Count from perspective of the upcoming fixture's home/away teams
-        if winner_side == 'draw':
-            pass
-        elif same_way:
-            if winner_side == 'home':
-                home_wins += 1
-            else:
-                away_wins += 1
-        else:  # flipped venues
-            if winner_side == 'home':
-                away_wins += 1  # away_team was home and won
-            else:
-                home_wins += 1  # home_team was away and won
-
-        meetings.append({
-            'home_team': f_home,
-            'away_team': f_away,
-            'home_score': hs,
-            'away_score': as_,
-            'date': f.fixture_date.isoformat() if f.fixture_date else None,
-            'fixture_id': f.id,
-            'winner': winner_side,
-        })
-
-    return {
-        'played': len(meetings),
-        'home_wins': home_wins,
-        'away_wins': away_wins,
-        'draws': draws,
-        'recent': meetings[:limit],
-    }
-
-
 def _fixture_context_payload(fixture, last_n=5):
-    """Build form + H2H payload for a fixture using completed results in the same competition/season."""
+    """Build last-N form for each team from completed results in the same competition/season."""
     home_team = fixture.fixture_home_team
     away_team = fixture.fixture_away_team
     competition = fixture.competition_slug or 'eng.1'
@@ -921,7 +869,7 @@ def _fixture_context_payload(fixture, last_n=5):
             or_(Fixture.fixture_date.is_(None), Fixture.fixture_date < fixture.fixture_date)
         )
 
-    # Newest first for form/H2H scanning
+    # Newest first for form scanning
     completed = q.order_by(Fixture.fixture_date.desc()).all()
 
     return {
@@ -930,7 +878,6 @@ def _fixture_context_payload(fixture, last_n=5):
         'away_team': away_team,
         'home_form': _team_last_n_form(completed, home_team, n=last_n),
         'away_form': _team_last_n_form(completed, away_team, n=last_n),
-        'h2h': _h2h_record(completed, home_team, away_team, limit=last_n),
     }
 
 
@@ -1108,7 +1055,7 @@ def get_standings():
 
 @app.route('/api/v1/fixtures/<int:fixture_id>/context', methods=['GET'])
 def get_fixture_context(fixture_id):
-    """Return each team's last 5 results (W/D/L) and head-to-head for a fixture (current season)."""
+    """Return each team's last 5 results (W/D/L) for a fixture (current season)."""
     try:
         fixture = Fixture.query.get(fixture_id)
         if not fixture:

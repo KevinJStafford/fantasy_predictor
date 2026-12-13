@@ -41,7 +41,6 @@ function FormChips({ results, matches }) {
                 fontWeight: 700,
                 backgroundColor: colors.bg,
                 color: colors.color,
-                fontFamily: 'var(--landing-font)',
               }}
             >
               {r}
@@ -53,16 +52,7 @@ function FormChips({ results, matches }) {
   )
 }
 
-function formatShortDate(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(d)
-}
-
-/**
- * Expand panel: each team's last 5 (W/D/L) + head-to-head for a fixture.
- */
+/** Expand panel: each team's last 5 results (W/D/L). */
 function MatchContextPanel({ fixtureId }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -99,7 +89,7 @@ function MatchContextPanel({ fixtureId }) {
   if (loading) {
     return (
       <Box sx={{ py: 1.5, display: 'flex', justifyContent: 'center' }}>
-        <CircularProgress size={22} sx={{ color: 'var(--brand-primary)' }} />
+        <CircularProgress size={22} sx={{ color: 'primary.main' }} />
       </Box>
     )
   }
@@ -114,7 +104,7 @@ function MatchContextPanel({ fixtureId }) {
 
   if (!data) return null
 
-  const { home_form: homeForm, away_form: awayForm, h2h } = data
+  const { home_form: homeForm, away_form: awayForm } = data
 
   return (
     <Box
@@ -123,50 +113,22 @@ function MatchContextPanel({ fixtureId }) {
         px: { xs: 1, sm: 2 },
         display: 'grid',
         gap: 1.5,
-        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: '1.2fr 1.2fr 1fr' },
+        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
         alignItems: 'start',
-        fontFamily: 'var(--landing-font)',
       }}
     >
       <Box>
-        <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--brand-green)', display: 'block', mb: 0.5 }}>
+        <Typography variant="caption" sx={{ fontWeight: 700, color: 'success.main', display: 'block', mb: 0.5 }}>
           {homeForm?.team || data.home_team} — last 5
         </Typography>
         <FormChips results={homeForm?.results} matches={homeForm?.matches} />
       </Box>
 
       <Box>
-        <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--brand-green)', display: 'block', mb: 0.5 }}>
+        <Typography variant="caption" sx={{ fontWeight: 700, color: 'success.main', display: 'block', mb: 0.5 }}>
           {awayForm?.team || data.away_team} — last 5
         </Typography>
         <FormChips results={awayForm?.results} matches={awayForm?.matches} />
-      </Box>
-
-      <Box>
-        <Typography variant="caption" sx={{ fontWeight: 700, color: 'var(--brand-green)', display: 'block', mb: 0.5 }}>
-          Head to head
-        </Typography>
-        {h2h?.played > 0 ? (
-          <>
-            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-              {h2h.home_wins}–{h2h.draws}–{h2h.away_wins}
-              <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.75 }}>
-                (W–D–L for {data.home_team})
-              </Typography>
-            </Typography>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-              {(h2h.recent || []).slice(0, 5).map((m) => (
-                <Typography key={m.fixture_id} variant="caption" color="text.secondary">
-                  {formatShortDate(m.date)} · {m.home_team} {m.home_score}–{m.away_score} {m.away_team}
-                </Typography>
-              ))}
-            </Box>
-          </>
-        ) : (
-          <Typography variant="caption" color="text.secondary">
-            No meetings this season
-          </Typography>
-        )}
       </Box>
     </Box>
   )
