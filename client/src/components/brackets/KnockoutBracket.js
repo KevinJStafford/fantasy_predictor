@@ -570,7 +570,7 @@ function KnockoutBracket({ resolved, picks = {}, onPick, disabled, saving, loadi
     return { picked, total };
   }, [resolved, picks]);
 
-  if (loading) {
+  if (loading && !resolved) {
     return <Typography color="text.secondary">Loading knockout bracket…</Typography>;
   }
 
@@ -645,7 +645,7 @@ function KnockoutBracket({ resolved, picks = {}, onPick, disabled, saving, loadi
               matchesByKey={matchesByKey}
               picks={picks}
               onPick={onPick}
-              disabled={disabled || saving}
+              disabled={disabled}
               connectorStroke={connectorStroke}
             />
 
@@ -658,7 +658,7 @@ function KnockoutBracket({ resolved, picks = {}, onPick, disabled, saving, loadi
               matchesByKey={matchesByKey}
               picks={picks}
               onPick={onPick}
-              disabled={disabled || saving}
+              disabled={disabled}
               connectorStroke={connectorStroke}
             />
           </Box>
@@ -667,7 +667,7 @@ function KnockoutBracket({ resolved, picks = {}, onPick, disabled, saving, loadi
             match={finalMatch}
             pickedTeam={picks[layout.final]}
             onPick={onPick}
-            disabled={disabled || saving}
+            disabled={disabled}
             finalMatchTop={finalMatchTop}
             finalLabelTop={finalLabelTop}
             championTop={championTop}

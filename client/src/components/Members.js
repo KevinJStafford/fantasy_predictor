@@ -29,10 +29,43 @@ function fixtureHasStarted(fixture) {
     return Date.now() >= new Date(kickoff).getTime()
 }
 
+function normTeam(s) {
+    return String(s || '').toLowerCase().trim()
+        .replace(/&/g, ' and ')
+        .replace(/^afc\s+/, '').replace(/^fc\s+/, '')
+        .replace(/\s+fc\s*$/i, '').replace(/\s+afc\s*$/i, '')
+        .replace(/\s+/g, ' ')
+}
+
+function mergeSavedPrediction(prev, saved) {
+    const idx = prev.findIndex((p) =>
+        (saved.fixtureId && p.fixture?.id && Number(p.fixture.id) === Number(saved.fixtureId)) ||
+        (normTeam(p.home_team) === normTeam(saved.home_team) && normTeam(p.away_team) === normTeam(saved.away_team))
+    )
+    const base = idx >= 0 ? prev[idx] : {}
+    const next = {
+        ...base,
+        home_team_score: saved.home_team_score,
+        away_team_score: saved.away_team_score,
+        home_team: saved.home_team,
+        away_team: saved.away_team,
+        fixture: { ...(base.fixture || {}), id: saved.fixtureId },
+    }
+    if (idx >= 0) {
+        const copy = prev.slice()
+        copy[idx] = next
+        return copy
+    }
+    return [...prev, next]
+}
+
 function Members() {
     const location = useLocation()
     const history = useHistory()
     const leagueOpsAbortRef = useRef(null)
+    const fixturesReqRef = useRef(0)
+    const gameWeekRef = useRef('')
+    const loadedFixtureKeyRef = useRef('')
     const [leagueId, setLeagueId] = useState(null)
     const [leaderboard, setLeaderboard] = useState([])
     const [leaderboardScope, setLeaderboardScope] = useState('full_season')
@@ -159,10 +192,10 @@ function Members() {
                         })
                         .then(() => {
                             if (signal.aborted) return
-                            getPredictions()
-                            fetchLeaderboard()
+                            getPredictions({ silent: true })
+                            fetchLeaderboard(null, { silent: true })
                             getAvailableRounds()
-                            loadCurrentRoundAndFixtures()
+                            loadCurrentRoundAndFixtures({ preserveSelection: true })
                         })
                         .catch((err) => {
                             if (err?.name === 'AbortError') return
@@ -224,8 +257,8 @@ function Members() {
         authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST', signal: abort.signal })
             .then(() => {
                 if (abort.signal.aborted) return
-                getPredictions()
-                fetchLeaderboard()
+                getPredictions({ silent: true })
+                fetchLeaderboard(null, { silent: true })
             })
             .catch((err) => {
                 if (err?.name === 'AbortError') return
@@ -266,11 +299,16 @@ function Members() {
 
     /** Load the default game week: the lowest week that has not fully completed yet (week 1
      *  before GW1, then week 2 after GW1, etc.). */
-    function loadCurrentRoundAndFixtures() {
+    function loadCurrentRoundAndFixtures({ preserveSelection = false } = {}) {
         const compQ = effectiveCompetition ? `&competition=${encodeURIComponent(effectiveCompetition)}` : ''
         fetch(apiUrl('/api/v1/fixtures/current-round') + '?t=' + Date.now() + compQ, { cache: 'no-store' })
         .then(response => response.ok ? response.json() : { round: null })
         .then(data => {
+            const selected = preserveSelection ? gameWeekRef.current : ''
+            if (selected) {
+                getFixtures(parseInt(selected, 10), { background: true })
+                return
+            }
             const round = data.round != null ? String(data.round) : ''
             setGameWeek(round)
             if (round) {
@@ -280,13 +318,15 @@ function Members() {
             }
         })
         .catch(() => {
+            if (preserveSelection && gameWeekRef.current) return
             setGameWeek('')
             setFilteredFixtures([])
         })
     }
 
-    function getFixtures(roundNumber = null) {
-        setLoadingFixtures(true)
+    function getFixtures(roundNumber = null, { background = false } = {}) {
+        const reqId = ++fixturesReqRef.current
+        if (!background) setLoadingFixtures(true)
         const base = roundNumber != null ? apiUrl(`/api/v1/fixtures/${roundNumber}`) : apiUrl('/api/v1/fixtures')
         const url = base + (effectiveCompetition ? `?competition=${encodeURIComponent(effectiveCompetition)}` : '')
         fetch(url)
@@ -295,6 +335,7 @@ function Members() {
                 return response.json()
             })
             .then(fixturesData => {
+                if (fixturesReqRef.current !== reqId) return
                 const fixturesList = Array.isArray(fixturesData) ? fixturesData : []
                 const sorted = [...fixturesList].sort((a, b) => {
                     const ad = a?.fixture_date ? new Date(a.fixture_date).getTime() : Number.POSITIVE_INFINITY
@@ -305,9 +346,12 @@ function Members() {
             })
             .catch(error => {
                 console.error('Error fetching fixtures:', error)
+                if (fixturesReqRef.current !== reqId || background) return
                 setFilteredFixtures([])
             })
-            .finally(() => setLoadingFixtures(false))
+            .finally(() => {
+                if (fixturesReqRef.current === reqId) setLoadingFixtures(false)
+            })
     }
 
     function refreshScores({ silent = false } = {}) {
@@ -343,10 +387,10 @@ function Members() {
                 return authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST' })
             })
             .then(() => {
-                getPredictions()
-                fetchLeaderboard()
+                getPredictions({ silent: true })
+                fetchLeaderboard(null, { silent: true })
                 if (leagueId) getAvailableRounds()
-                if (leagueId) loadCurrentRoundAndFixtures()
+                if (leagueId) loadCurrentRoundAndFixtures({ preserveSelection: true })
             })
             .catch(err => {
                 if (silent) return
@@ -430,12 +474,12 @@ function Members() {
                 const scoreUpdated = scoreData.fixtures_updated ?? scoreData.updated ?? 0
                 if (scoreUpdated > 0) text += ` Scores updated: ${scoreUpdated} fixture(s).`
                 await authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST' }).catch(() => {})
-                getPredictions()
-                fetchLeaderboard()
+                getPredictions({ silent: true })
+                fetchLeaderboard(null, { silent: true })
             } catch (_) { /* non-fatal */ }
             setSyncMessage({ type: 'success', text })
             getAvailableRounds()
-            loadCurrentRoundAndFixtures()
+            loadCurrentRoundAndFixtures({ preserveSelection: true })
         })
         .catch(error => {
             console.error('Error syncing fixtures:', error)
@@ -447,8 +491,8 @@ function Members() {
         })
     }
 
-    function getPredictions() {
-        setLoadingPredictions(true)
+    function getPredictions({ silent = false } = {}) {
+        if (!silent) setLoadingPredictions(true)
         const url = leagueId ? `/api/v1/predictions?league_id=${leagueId}` : '/api/v1/predictions'
         authenticatedFetch(url)
         .then(response => {
@@ -468,16 +512,16 @@ function Members() {
         })
         .catch(error => {
             console.error('Error fetching predictions:', error)
-            setPredictions([])
+            if (!silent) setPredictions([])
         })
         .finally(() => {
-            setLoadingPredictions(false)
+            if (!silent) setLoadingPredictions(false)
         })
     }
 
-    function fetchLeaderboard(round = null) {
+    function fetchLeaderboard(round = null, { silent = false } = {}) {
         if (!leagueId) return
-        setLoadingLeaderboard(true)
+        if (!silent) setLoadingLeaderboard(true)
         const roundQ = round != null ? `&round=${round}` : ''
         authenticatedFetch(`/api/v1/leagues/${leagueId}/leaderboard?t=${Date.now()}${roundQ}`)
             .then(response => {
@@ -493,12 +537,13 @@ function Members() {
             })
             .catch(error => {
                 console.error('Error fetching leaderboard:', error)
+                if (silent) return
                 setLeaderboard([])
                 setLeaderboardScope('full_season')
                 setLeaderboardCurrentRound(null)
             })
             .finally(() => {
-                setLoadingLeaderboard(false)
+                if (!silent) setLoadingLeaderboard(false)
             })
     }
 
@@ -758,7 +803,7 @@ function Members() {
                 setTimeout(() => setSyncMessage(null), 6000)
                 getAvailableRounds()
                 if (adminPredictionRound) getAdminFixturesForRound(Number(adminPredictionRound))
-                if (gameWeek) getFixtures(Number(gameWeek))
+                if (gameWeek) getFixtures(Number(gameWeek), { background: true })
                 getPredictions()
                 fetchLeaderboard()
             })
@@ -805,29 +850,21 @@ function Members() {
             .finally(() => setLoadingAdminFixtures(false))
     }
 
-    // Load rounds/predictions on mount only when not opening a specific league (league effect handles ?league=)
+    gameWeekRef.current = gameWeek
+
+    // Load the default week once per league + competition. Later league-detail
+    // refreshes must not swap the pick table out from under an in-progress edit.
     useEffect(() => {
         const hasLeagueInUrl = /\bleague=\d+/.test(location.search)
-        if (hasLeagueInUrl) return
-        getAvailableRounds()
-        getPredictions()
-        loadCurrentRoundAndFixtures()
-    }, [])
-
-    // When league is selected, refresh default game week and predictions (with league_id so fixture resolution uses correct competition)
-    useEffect(() => {
-        if (!leagueId || leagueDetail?.id !== leagueId || !effectiveCompetition) return
-        loadCurrentRoundAndFixtures()
-        getAvailableRounds()
-        getPredictions()
-    }, [leagueId, leagueDetail, effectiveCompetition])
-
-    // When competition changes (non-league picker or after league loads), refresh rounds and fixtures
-    useEffect(() => {
+        if (hasLeagueInUrl && !leagueId) return
         if (leagueId && !effectiveCompetition) return
+        const key = `${leagueId || 'none'}:${effectiveCompetition || ''}`
+        if (loadedFixtureKeyRef.current === key) return
+        loadedFixtureKeyRef.current = key
         getAvailableRounds()
+        getPredictions()
         loadCurrentRoundAndFixtures()
-    }, [selectedCompetition, leagueId, effectiveCompetition])
+    }, [leagueId, effectiveCompetition, location.search])
 
     // When user selects a different week from dropdown (weekly leagues), refetch leaderboard for that week
     useEffect(() => {
@@ -944,6 +981,7 @@ function Members() {
                                 <Table size="small" aria-label="predictions">
                                     <TableHead>
                                         <TableRow sx={{ backgroundColor: 'primary.light' }}>
+                                            <TableCell sx={{ width: 40, px: 0.5 }} aria-label="Form" />
                                             <TableCell sx={{ fontWeight: 700, fontSize: '1rem' }}>Home</TableCell>
                                             <TableCell align="center" sx={{ width: 90, fontWeight: 700, fontSize: '1rem' }}>Score</TableCell>
                                             <TableCell sx={{ fontWeight: 700, fontSize: '1rem' }}>Away</TableCell>
@@ -974,9 +1012,8 @@ function Members() {
                                                     key={fixture.id}
                                                     fixture={fixture}
                                                     existingPrediction={matchingPrediction}
-                                                    onPredictionSaved={() => {
-                                                        getPredictions()
-                                                        if (leagueId) fetchLeaderboard()
+                                                    onPredictionSaved={(saved) => {
+                                                        setPredictions((prev) => mergeSavedPrediction(prev, saved))
                                                     }}
                                                     asTableRow
                                                     allowAskAi={leagueDetail?.ai_predictions_enabled === true}

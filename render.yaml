@@ -36,6 +36,14 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+    # Hashed build files never change at the same URL. index.html stays fresh.
+    headers:
+      - path: /static/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /index.html
+        name: Cache-Control
+        value: public, max-age=0, must-revalidate
     envVars:
       - key: REACT_APP_API_URL
         sync: false

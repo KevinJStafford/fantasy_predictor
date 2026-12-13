@@ -64,9 +64,13 @@ def test_world_cup_current_round_ignores_espn_zero_zero_placeholders(client):
         )
         db.session.commit()
 
-    resp = client.get('/api/v1/fixtures/current-round?competition=fifa.world')
+    resp = client.get('/api/v1/fixtures/current-round?competition=fifa.world&include=fixtures')
     assert resp.status_code == 200
-    assert resp.get_json()['round'] == 2
+    body = resp.get_json()
+    assert body['round'] == 2
+    assert len(body['fixtures']) == 1
+    assert body['fixtures'][0]['fixture_home_team'] == 'C'
+    assert 'max-age=60' in (resp.headers.get('Cache-Control') or '')
 
     with app.app_context():
         Fixture.__table__.drop(db.engine, checkfirst=True)
