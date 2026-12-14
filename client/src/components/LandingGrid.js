@@ -448,12 +448,16 @@ function LandingGrid() {
                                         p: 3.5,
                                         height: '100%',
                                         borderRadius: '20px',
-                                        border: '1px solid rgba(0,0,0,0.06)',
-                                        bgcolor: BRAND.cream,
+                                        border: '1px solid',
+                                        borderColor: 'divider',
+                                        bgcolor: isDark ? 'background.paper' : BRAND.cream,
+                                        color: 'text.primary',
                                         transition: 'transform 0.2s ease, box-shadow 0.2s ease',
                                         '&:hover': {
                                             transform: 'translateY(-4px)',
-                                            boxShadow: '0 16px 40px rgba(0,0,0,0.06)',
+                                            boxShadow: isDark
+                                                ? '0 16px 40px rgba(0,0,0,0.35)'
+                                                : '0 16px 40px rgba(0,0,0,0.06)',
                                         },
                                     }}
                                 >
@@ -465,7 +469,7 @@ function LandingGrid() {
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'center',
-                                            bgcolor: isDark ? 'background.paper' : '#fff',
+                                            bgcolor: isDark ? 'rgba(255, 108, 38, 0.14)' : '#fff',
                                             color: BRAND.primary,
                                             mb: 2.5,
                                             boxShadow: '0 4px 12px rgba(255, 108, 38, 0.15)',
@@ -473,7 +477,9 @@ function LandingGrid() {
                                     >
                                         <Icon />
                                     </Box>
-                                    <Typography sx={{ fontWeight: 700, fontSize: '1.15rem', mb: 1 }}>{title}</Typography>
+                                    <Typography sx={{ fontWeight: 700, fontSize: '1.15rem', mb: 1, color: 'text.primary' }}>
+                                        {title}
+                                    </Typography>
                                     <Typography sx={{ color: 'text.secondary', lineHeight: 1.7 }}>{body}</Typography>
                                 </Paper>
                             </Grid>
