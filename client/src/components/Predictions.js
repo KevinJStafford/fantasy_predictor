@@ -437,7 +437,11 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                                     : 'rgba(216, 240, 240, 0.35)',
                         }}
                     >
-                        <MatchContextPanel fixtureId={id} />
+                        <MatchContextPanel
+                            fixtureId={id}
+                            homeForm={fixture.home_form}
+                            awayForm={fixture.away_form}
+                        />
                     </Box>
                 </Collapse>
             </Box>

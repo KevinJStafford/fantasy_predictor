@@ -53,12 +53,19 @@ function FormChips({ results, matches }) {
 }
 
 /** Expand panel: each team's last 5 results (W/D/L). */
-function MatchContextPanel({ fixtureId }) {
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
+function MatchContextPanel({ fixtureId, homeForm, awayForm }) {
+  const hasEmbedded = homeForm != null || awayForm != null
+  const [data, setData] = useState(hasEmbedded ? { home_form: homeForm, away_form: awayForm } : null)
+  const [loading, setLoading] = useState(!hasEmbedded)
   const [error, setError] = useState(null)
 
   useEffect(() => {
+    if (homeForm != null || awayForm != null) {
+      setData({ home_form: homeForm, away_form: awayForm })
+      setLoading(false)
+      setError(null)
+      return undefined
+    }
     if (!fixtureId) return undefined
     let cancelled = false
     setLoading(true)
@@ -84,7 +91,7 @@ function MatchContextPanel({ fixtureId }) {
     return () => {
       cancelled = true
     }
-  }, [fixtureId])
+  }, [fixtureId, homeForm, awayForm])
 
   if (loading) {
     return (
