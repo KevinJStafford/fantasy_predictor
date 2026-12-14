@@ -12,20 +12,21 @@
   --brand-text-secondary: rgba(26, 71, 42, 0.72);
   --brand-border: rgba(26, 71, 42, 0.1);
   --landing-font: "DM Sans", "Helvetica", "Arial", sans-serif;
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --brand-green: #9fd0b0;
-    --brand-mint: rgba(216, 240, 240, 0.12);
-    --brand-header-bg: rgba(22, 32, 25, 0.92);
-    --brand-bg: #0e1612;
-    --brand-paper: #162019;
-    --brand-text: #f2f7f4;
-    --brand-text-secondary: rgba(242, 247, 244, 0.68);
-    --brand-border: rgba(216, 240, 240, 0.12);
-  }
+/* Dark tokens follow ThemeRoot's data-color-mode (JS), not a bare media query,
+   so Safari doesn't force dark when the OS is set to light. */
+html[data-color-mode="dark"] {
+  --brand-green: #9fd0b0;
+  --brand-mint: rgba(216, 240, 240, 0.12);
+  --brand-header-bg: rgba(22, 32, 25, 0.92);
+  --brand-bg: #0e1612;
+  --brand-paper: #162019;
+  --brand-text: #f2f7f4;
+  --brand-text-secondary: rgba(242, 247, 244, 0.68);
+  --brand-border: rgba(216, 240, 240, 0.12);
+  color-scheme: dark;
 }
 
 body {
@@ -43,19 +44,7 @@ body {
   background: transparent;
 }
 
-/* Light logo on dark / dark logo on light via picture sources in Navbar */
-.nav_logo--dark {
-  display: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  .nav_logo--light {
-    display: none;
-  }
-  .nav_logo--dark {
-    display: block;
-  }
-}
+/* Logo swap is handled in Navbar via theme.palette.mode */
 
 @keyframes landing-marquee {
   0% {

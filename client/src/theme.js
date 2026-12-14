@@ -31,9 +31,6 @@ const sharedTypography = {
 const sharedComponents = (mode) => ({
   MuiCssBaseline: {
     styleOverrides: {
-      html: {
-        colorScheme: mode,
-      },
       body: {
         fontFamily: brand.font,
       },
