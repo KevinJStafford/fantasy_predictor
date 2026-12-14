@@ -40,7 +40,7 @@ class User(db.Model, SerializerMixin):
     reset_token = db.Column(db.String, nullable=True)
     reset_token_expires = db.Column(db.DateTime, nullable=True)
     deleted_at = db.Column(db.DateTime, nullable=True)  # soft delete: when set, user is treated as deleted
-    avatar_url = db.Column(db.String, nullable=True)  # profile picture path, e.g. /uploads/avatars/123_abc.jpg
+    avatar_url = db.Column(db.String, nullable=True)  # profile picture path, served from the database
     created_at = db.Column(db.DateTime, server_default=db.func.now())
     updated_at = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now())
 
@@ -85,6 +85,15 @@ class User(db.Model, SerializerMixin):
     
     def __repr__(self):
         return f'<User {self.id}: {self.username}>'
+
+
+class UserAvatar(db.Model):
+    """Profile picture bytes. Kept off the users row so routine user loads stay small."""
+    __tablename__ = 'user_avatars'
+
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    image_bytes = db.Column(db.LargeBinary, nullable=False)
+    content_type = db.Column(db.String, nullable=False, default='image/jpeg')
 
 
 class LineupPlayer(db.Model):

@@ -98,5 +98,5 @@ server/__pycache__
 # Gunicorn
 *.pid
 
-# Uploaded avatars (stored on server filesystem)
+# Legacy profile pictures written to disk before avatars moved into the database
 server/uploads/

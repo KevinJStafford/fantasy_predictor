@@ -15,14 +15,14 @@ from datetime import datetime, timedelta, timezone, date, time
 import jwt
 
 # Remote library imports
-from flask import request, make_response, session, send_from_directory
+from flask import request, make_response, session, send_from_directory, Response
 from flask_restful import Resource
 
 # Local imports
 from config import app, db, api, bcrypt
 # Add your model imports
 from models import (
-    User, Game, Prediction, Fixture, League, LeagueMembership, LeagueWeekWinner,
+    User, UserAvatar, Game, Prediction, Fixture, League, LeagueMembership, LeagueWeekWinner,
     TournamentEdition, TournamentGroupTeam, BracketEntry, GroupPrediction, BracketPick,
 )
 from sqlalchemy import func, or_, select
@@ -3417,17 +3417,53 @@ def update_current_user():
     return make_response({'user': user_dict, 'message': 'Account updated'}, 200)
 
 
-# Profile picture uploads: stored under server/uploads/avatars, served at /uploads/avatars/<filename>
+# Older profile pictures lived on the app disk (wiped on every Render restart).
+# New uploads are stored in user_avatars. This path only serves files still on disk.
 UPLOAD_AVATAR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads', 'avatars')
 AVATAR_MAX_BYTES = 3 * 1024 * 1024  # 3MB
-ALLOWED_AVATAR_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp'}
+ALLOWED_AVATAR_TYPES = {
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'png': 'image/png',
+    'webp': 'image/webp',
+}
+
+
+def _avatar_public_path(user_id):
+    return f'/api/v1/avatars/{user_id}'
+
+
+def _delete_legacy_avatar_file(avatar_url):
+    if not avatar_url or not str(avatar_url).startswith('/uploads/avatars/'):
+        return
+    old_name = str(avatar_url).replace('/uploads/avatars/', '', 1)
+    old_path = os.path.join(UPLOAD_AVATAR_DIR, old_name)
+    if os.path.isfile(old_path):
+        try:
+            os.remove(old_path)
+        except OSError:
+            pass
 
 
 @app.route('/uploads/avatars/<path:filename>')
 def serve_avatar(filename):
-    """Serve uploaded avatar images (no auth required for GET)."""
+    """Serve profile pictures uploaded before they were stored in the database."""
     uploads_parent = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')
     return send_from_directory(uploads_parent, os.path.join('avatars', filename))
+
+
+@app.route('/api/v1/avatars/<int:user_id>', methods=['GET'])
+def serve_stored_avatar(user_id):
+    """Serve a profile picture stored in the database (no auth required for GET)."""
+    row = db.session.query(UserAvatar.content_type, UserAvatar.image_bytes).filter_by(user_id=user_id).first()
+    if not row or not row.image_bytes:
+        return make_response({'error': 'Not found'}, 404)
+    payload = bytes(row.image_bytes)
+    return Response(
+        payload,
+        mimetype=row.content_type or 'image/jpeg',
+        headers={'Cache-Control': 'public, max-age=86400'},
+    )
 
 
 @app.route('/api/v1/users/me/avatar', methods=['POST'])
@@ -3443,32 +3479,38 @@ def upload_avatar():
     if not file or file.filename == '':
         return make_response({'error': 'No file provided. Use form field "avatar".'}, 400)
     ext = (file.filename.rsplit('.', 1)[-1].lower() if '.' in file.filename else '') or ''
-    if ext not in ALLOWED_AVATAR_EXTENSIONS:
+    content_type = ALLOWED_AVATAR_TYPES.get(ext)
+    if not content_type:
         return make_response({'error': 'Invalid file type. Use JPEG, PNG, or WebP.'}, 400)
     file.seek(0, 2)
     size = file.tell()
     file.seek(0)
+    if size <= 0:
+        return make_response({'error': 'No file provided. Use form field "avatar".'}, 400)
     if size > AVATAR_MAX_BYTES:
         return make_response({'error': 'File too large. Maximum size is 3MB.'}, 400)
-    os.makedirs(UPLOAD_AVATAR_DIR, exist_ok=True)
-    safe_name = f"{user_id}_{secrets.token_hex(4)}.{ext}"
-    filepath = os.path.join(UPLOAD_AVATAR_DIR, safe_name)
+    image_bytes = file.read()
+    if not image_bytes:
+        return make_response({'error': 'No file provided. Use form field "avatar".'}, 400)
+    old_url = user.avatar_url
+    avatar = db.session.get(UserAvatar, user_id)
+    if avatar:
+        avatar.image_bytes = image_bytes
+        avatar.content_type = content_type
+    else:
+        db.session.add(UserAvatar(
+            user_id=user_id,
+            image_bytes=image_bytes,
+            content_type=content_type,
+        ))
+    user.avatar_url = _avatar_public_path(user_id)
     try:
-        file.save(filepath)
-    except OSError as e:
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
         print(f"Avatar save error: {e}")
         return make_response({'error': 'Failed to save file.'}, 500)
-    old_url = user.avatar_url
-    user.avatar_url = f"/uploads/avatars/{safe_name}"
-    db.session.commit()
-    if old_url and old_url.startswith('/uploads/avatars/'):
-        old_name = old_url.replace('/uploads/avatars/', '', 1)
-        old_path = os.path.join(UPLOAD_AVATAR_DIR, old_name)
-        if os.path.isfile(old_path):
-            try:
-                os.remove(old_path)
-            except OSError:
-                pass
+    _delete_legacy_avatar_file(old_url)
     user_dict = get_user_dict_by_id(user_id)
     return make_response({'user': user_dict, 'message': 'Profile picture updated.'}, 200)
 
