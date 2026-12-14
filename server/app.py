@@ -648,11 +648,21 @@ class Fixtures(Resource):
                 base = base.filter(Fixture.fixture_round == round_number)
             else:
                 base = base.filter(Fixture.fixture_round == round_number)
-        fixtures = [
-            f.to_dict()
-            for f in base.order_by(Fixture.fixture_date.asc()).all()
-        ]
-        return make_response(fixtures, 200)
+        fixture_models = base.order_by(Fixture.fixture_date.asc()).all()
+        league_id = request.args.get('league_id', type=int)
+        with_form = 'form' in _include_tokens()
+        if round_number and (with_form or league_id):
+            fixtures = _serialize_week_fixtures(
+                fixture_models,
+                competition or 'eng.1',
+                with_form=with_form,
+                league_id=league_id,
+            )
+            resp = make_response(fixtures, 200)
+            if league_id:
+                resp.headers['Cache-Control'] = 'private, no-store'
+            return resp
+        return make_response([f.to_dict() for f in fixture_models], 200)
 
 api.add_resource(Fixtures, '/api/v1/fixtures', '/api/v1/fixtures/<int:round_number>')
 
@@ -846,16 +856,11 @@ def _team_last_n_form(completed_fixtures, team_name, n=5):
     }
 
 
-def _fixture_context_payload(fixture, last_n=5):
-    """Build last-N form for each team from completed results in the same competition/season."""
-    home_team = fixture.fixture_home_team
-    away_team = fixture.fixture_away_team
-    competition = fixture.competition_slug or 'eng.1'
-    comp_filter = _fixture_query_competition(competition)
+def _completed_fixtures_newest_first(competition):
+    """Completed fixtures in this competition's current season, newest kickoff first."""
+    comp_filter = _fixture_query_competition(competition or 'eng.1')
     season_start = _current_season_start_for_competition(comp_filter)
-
     q = Fixture.query.filter(
-        Fixture.id != fixture.id,
         Fixture.is_completed.is_(True),
         Fixture.actual_home_score.isnot(None),
         Fixture.actual_away_score.isnot(None),
@@ -864,20 +869,88 @@ def _fixture_context_payload(fixture, last_n=5):
         q = q.filter(comp_filter)
     if season_start is not None:
         q = q.filter(Fixture.fixture_date >= season_start)
-    if fixture.fixture_date is not None:
-        q = q.filter(
-            or_(Fixture.fixture_date.is_(None), Fixture.fixture_date < fixture.fixture_date)
-        )
+    return q.order_by(Fixture.fixture_date.desc()).all()
 
-    # Newest first for form scanning
-    completed = q.order_by(Fixture.fixture_date.desc()).all()
 
+def _form_pair_for_fixture(fixture, completed_desc, last_n=5):
+    """Last-N form using an already-loaded completed list (newest first)."""
+    prior = []
+    cutoff = fixture.fixture_date
+    for earlier in completed_desc:
+        if earlier.id == fixture.id:
+            continue
+        if cutoff is not None and earlier.fixture_date is not None and earlier.fixture_date >= cutoff:
+            continue
+        prior.append(earlier)
+    return {
+        'home_form': _team_last_n_form(prior, fixture.fixture_home_team, n=last_n),
+        'away_form': _team_last_n_form(prior, fixture.fixture_away_team, n=last_n),
+    }
+
+
+def _include_tokens():
+    return {part.strip() for part in (request.args.get('include') or '').split(',') if part.strip()}
+
+
+def _prediction_payload(game, fixture):
+    result = _compute_game_result(game, fixture)
+    return {
+        'id': game.id,
+        'home_team_score': game.home_team_score,
+        'away_team_score': game.away_team_score,
+        'home_team': game.home_team,
+        'away_team': game.away_team,
+        'game_result': result or game.game_result,
+        'fixture': {'id': fixture.id},
+    }
+
+
+def _serialize_week_fixtures(fixture_models, competition, *, with_form=False, league_id=None):
+    """Fixtures for one week, optionally with last-5 form and the caller's picks.
+
+    Form is computed from one completed-fixture query for the competition.
+    Picks are included only for an authenticated member of league_id.
+    """
+    completed = _completed_fixtures_newest_first(competition) if with_form else None
+    games = []
+    league_cutoff = None
+    user_id = get_current_user_id() if league_id else None
+    if user_id and league_id:
+        league = db.session.get(League, league_id)
+        if league and get_league_membership(user_id, league_id):
+            league_cutoff = _league_leaderboard_cutoff(league)
+            games_query = Game.query.filter_by(user_id=user_id, league_id=league_id)
+            if league_cutoff is not None:
+                games_query = games_query.filter(
+                    Game.game_week.isnot(None),
+                    Game.game_week >= league_cutoff,
+                )
+            games = games_query.all()
+        else:
+            user_id = None
+    rows = []
+    for fixture in fixture_models:
+        row = fixture.to_dict()
+        if with_form:
+            row.update(_form_pair_for_fixture(fixture, completed))
+        if user_id:
+            game = _game_for_fixture(fixture, games, league_created_at=league_cutoff)
+            row['prediction'] = _prediction_payload(game, fixture) if game else None
+        rows.append(row)
+    return rows
+
+
+def _fixture_context_payload(fixture, last_n=5):
+    """Build last-N form for each team from completed results in the same competition/season."""
+    competition = fixture.competition_slug or 'eng.1'
+    completed = _completed_fixtures_newest_first(competition)
+    forms = _form_pair_for_fixture(fixture, completed, last_n=last_n)
     return {
         'fixture_id': fixture.id,
-        'home_team': home_team,
-        'away_team': away_team,
-        'home_form': _team_last_n_form(completed, home_team, n=last_n),
-        'away_form': _team_last_n_form(completed, away_team, n=last_n),
+        'home_team': fixture.fixture_home_team,
+        'away_team': fixture.fixture_away_team,
+        'home_form': forms['home_form'],
+        'away_form': forms['away_form'],
     }
 
 
@@ -1166,17 +1239,22 @@ def get_current_round():
         if round_num is None:
             round_num = _max_fixture_round(comp_filter, season_start)
         payload = {'round': round_num}
-        if request.args.get('include') == 'fixtures' and round_num is not None:
+        includes = _include_tokens()
+        league_id = request.args.get('league_id', type=int)
+        with_form = 'form' in includes
+        if ('fixtures' in includes or with_form) and round_num is not None:
             fixture_query = Fixture.query
             if comp_filter is not None:
                 fixture_query = fixture_query.filter(comp_filter)
             if season_start is not None:
                 fixture_query = fixture_query.filter(Fixture.fixture_date >= season_start)
             fixture_query = fixture_query.filter(Fixture.fixture_round == round_num)
-            payload['fixtures'] = [
-                f.to_dict()
-                for f in fixture_query.order_by(Fixture.fixture_date.asc()).all()
-            ]
+            payload['fixtures'] = _serialize_week_fixtures(
+                fixture_query.order_by(Fixture.fixture_date.asc()).all(),
+                competition or 'eng.1',
+                with_form=with_form,
+                league_id=league_id,
+            )
         if request.args.get('debug'):
             incomplete_query = (
                 db.session.query(distinct(Fixture.fixture_round))
@@ -1195,8 +1273,8 @@ def get_current_round():
                 'max_round': _max_fixture_round(comp_filter, season_start),
             }
         resp = make_response(payload, 200)
-        if request.args.get('debug'):
-            resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
+        if request.args.get('debug') or request.args.get('league_id'):
+            resp.headers['Cache-Control'] = 'private, no-store'
         else:
             # Public schedule data. Callers that need a fresh week bust the cache with a query param.
             resp.headers['Cache-Control'] = 'public, max-age=60'

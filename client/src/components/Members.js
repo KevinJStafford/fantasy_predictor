@@ -302,6 +302,7 @@ function Members() {
         if (sessionState !== 'ready') return
         if (!leagueId || !effectiveCompetition) return
         const abort = new AbortController()
+        const timer = setTimeout(() => {
         authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST', signal: abort.signal })
             .then(() => {
                 if (abort.signal.aborted) return
@@ -311,7 +312,11 @@ function Members() {
             .catch((err) => {
                 if (err?.name === 'AbortError') return
             })
-        return () => abort.abort()
+        }, 1500)
+        return () => {
+            clearTimeout(timer)
+            abort.abort()
+        }
     }, [leagueId, effectiveCompetition, sessionState])
 
     // Refetch admin member predictions when member or round changes (ensures mobile Select always loads correct member's picks)
@@ -347,9 +352,33 @@ function Members() {
 
     /** Load the default game week: the lowest week that has not fully completed yet (week 1
      *  before GW1, then week 2 after GW1, etc.). */
+    function applyWeekFixtures(fixturesList) {
+        const sorted = [...fixturesList].sort((a, b) => {
+            const ad = a?.fixture_date ? new Date(a.fixture_date).getTime() : Number.POSITIVE_INFINITY
+            const bd = b?.fixture_date ? new Date(b.fixture_date).getTime() : Number.POSITIVE_INFINITY
+            return ad - bd
+        })
+        setFilteredFixtures(sorted)
+        if (sorted.some((fixture) => Object.prototype.hasOwnProperty.call(fixture, 'prediction'))) {
+            setPredictions(sorted.map((fixture) => fixture.prediction).filter(Boolean))
+            setLoadingPredictions(false)
+        }
+        return sorted
+    }
+
+    function weekContextQuery({ includeFixtures = false } = {}) {
+        const params = new URLSearchParams()
+        if (effectiveCompetition) params.set('competition', effectiveCompetition)
+        params.set('include', includeFixtures ? 'fixtures,form' : 'form')
+        if (leagueId) params.set('league_id', String(leagueId))
+        return params.toString()
+    }
+
     function loadCurrentRoundAndFixtures({ preserveSelection = false } = {}) {
-        const compQ = effectiveCompetition ? `&competition=${encodeURIComponent(effectiveCompetition)}` : ''
-        fetch(apiUrl('/api/v1/fixtures/current-round') + '?t=' + Date.now() + compQ, { cache: 'no-store' })
+        if (!preserveSelection) setLoadingFixtures(true)
+        const params = new URLSearchParams(weekContextQuery({ includeFixtures: true }))
+        params.set('t', String(Date.now()))
+        authenticatedFetch('/api/v1/fixtures/current-round?' + params.toString(), { cache: 'no-store' })
         .then(response => response.ok ? response.json() : { round: null })
         .then(data => {
             const selected = preserveSelection ? gameWeekRef.current : ''
@@ -359,25 +388,32 @@ function Members() {
             }
             const round = data.round != null ? String(data.round) : ''
             setGameWeek(round)
+            if (Array.isArray(data.fixtures)) {
+                applyWeekFixtures(data.fixtures)
+                setLoadingFixtures(false)
+                return
+            }
             if (round) {
                 getFixtures(parseInt(round, 10))
             } else {
                 setFilteredFixtures([])
+                setLoadingFixtures(false)
             }
         })
         .catch(() => {
             if (preserveSelection && gameWeekRef.current) return
             setGameWeek('')
             setFilteredFixtures([])
+            setLoadingFixtures(false)
         })
     }
 
     function getFixtures(roundNumber = null, { background = false } = {}) {
         const reqId = ++fixturesReqRef.current
         if (!background) setLoadingFixtures(true)
-        const base = roundNumber != null ? apiUrl(`/api/v1/fixtures/${roundNumber}`) : apiUrl('/api/v1/fixtures')
-        const url = base + (effectiveCompetition ? `?competition=${encodeURIComponent(effectiveCompetition)}` : '')
-        fetch(url)
+        const path = roundNumber != null ? `/api/v1/fixtures/${roundNumber}` : '/api/v1/fixtures'
+        const query = weekContextQuery()
+        authenticatedFetch(query ? `${path}?${query}` : path)
             .then(response => {
                 if (!response.ok) throw new Error('Failed to fetch fixtures')
                 return response.json()
@@ -385,12 +421,7 @@ function Members() {
             .then(fixturesData => {
                 if (fixturesReqRef.current !== reqId) return
                 const fixturesList = Array.isArray(fixturesData) ? fixturesData : []
-                const sorted = [...fixturesList].sort((a, b) => {
-                    const ad = a?.fixture_date ? new Date(a.fixture_date).getTime() : Number.POSITIVE_INFINITY
-                    const bd = b?.fixture_date ? new Date(b.fixture_date).getTime() : Number.POSITIVE_INFINITY
-                    return ad - bd
-                })
-                setFilteredFixtures(sorted)
+                applyWeekFixtures(fixturesList)
             })
             .catch(error => {
                 console.error('Error fetching fixtures:', error)
@@ -927,7 +958,6 @@ function Members() {
         if (loadedFixtureKeyRef.current === key) return
         loadedFixtureKeyRef.current = key
         getAvailableRounds()
-        getPredictions()
         loadCurrentRoundAndFixtures()
     }, [leagueId, effectiveCompetition, location.search, sessionState])
 
@@ -1140,7 +1170,7 @@ function Members() {
                                         fixture.fixture_home_team != null && fixture.fixture_away_team != null &&
                                         normTeam(p.home_team) === normTeam(fixture.fixture_home_team) &&
                                         normTeam(p.away_team) === normTeam(fixture.fixture_away_team)
-                                    )
+                                    ) || fixture.prediction || null
                                     return (
                                         <Predictions
                                             key={fixture.id}
@@ -1168,7 +1198,7 @@ function Members() {
                                 <Typography variant="h6" component="h2" sx={{ mb: 2 }}>
                                     Results - {weekOrDayTitle(gameWeek)}
                                 </Typography>
-                                {loadingPredictions ? (
+                                {loadingPredictions || loadingFixtures ? (
                                     <Typography variant="body2">Loading results...</Typography>
                                 ) : (() => {
                                     const selectedRound = parseInt(gameWeek, 10)
@@ -1199,7 +1229,7 @@ function Members() {
                                                 p.home_team && p.away_team &&
                                                 norm(p.home_team) === norm(fixture.fixture_home_team) &&
                                                 norm(p.away_team) === norm(fixture.fixture_away_team)
-                                            )
+                                            ) || fixture.prediction || null
                                             if (!pred) return null
                                             return { ...pred, fixture: { ...(pred.fixture || {}), ...fixture, actual_home_score: fixture.actual_home_score, actual_away_score: fixture.actual_away_score, round: fixture.fixture_round, date: fixture.fixture_date } }
                                         })
@@ -1486,7 +1516,7 @@ function Members() {
                                 Results - {weekOrDayTitle(gameWeek)}
                             </Typography>
 
-                            {loadingPredictions ? (
+                            {loadingPredictions || loadingFixtures ? (
                                 <Typography variant="body2">Loading results...</Typography>
                             ) : (() => {
                                 const selectedRound = parseInt(gameWeek, 10)
@@ -1516,7 +1546,7 @@ function Members() {
                                             p.home_team && p.away_team &&
                                             norm(p.home_team) === norm(fixture.fixture_home_team) &&
                                             norm(p.away_team) === norm(fixture.fixture_away_team)
-                                        )
+                                        ) || fixture.prediction || null
                                         if (!pred) return null
                                         return { ...pred, fixture: { ...(pred.fixture || {}), ...fixture, actual_home_score: fixture.actual_home_score, actual_away_score: fixture.actual_away_score, round: fixture.fixture_round, date: fixture.fixture_date } }
                                     })

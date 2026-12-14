@@ -70,7 +70,29 @@ def test_world_cup_current_round_ignores_espn_zero_zero_placeholders(client):
     assert body['round'] == 2
     assert len(body['fixtures']) == 1
     assert body['fixtures'][0]['fixture_home_team'] == 'C'
+    assert 'home_form' not in body['fixtures'][0]
     assert 'max-age=60' in (resp.headers.get('Cache-Control') or '')
+
+    form_resp = client.get(
+        '/api/v1/fixtures/current-round?competition=fifa.world&include=fixtures,form'
+    )
+    assert form_resp.status_code == 200
+    form_body = form_resp.get_json()
+    home_form = form_body['fixtures'][0]['home_form']
+    assert home_form['results'] == []
+    assert 'prediction' not in form_body['fixtures'][0]
+    assert 'max-age=60' in (form_resp.headers.get('Cache-Control') or '')
+
+    week_resp = client.get('/api/v1/fixtures/2?competition=fifa.world&include=form')
+    assert week_resp.status_code == 200
+    week_body = week_resp.get_json()
+    assert week_body[0]['away_form']['results'] == []
+
+    private_resp = client.get(
+        '/api/v1/fixtures/current-round?competition=fifa.world&include=fixtures,form&league_id=1'
+    )
+    assert 'private' in (private_resp.headers.get('Cache-Control') or '')
+    assert 'prediction' not in private_resp.get_json()['fixtures'][0]
 
     with app.app_context():
         Fixture.__table__.drop(db.engine, checkfirst=True)
