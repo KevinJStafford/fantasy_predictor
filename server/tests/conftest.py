@@ -18,7 +18,7 @@ import app as flask_app  # noqa: E402, F401 — registers routes on config.app
 
 from models import (  # noqa: E402
     User, League, LeagueMembership, LeagueWeekWinner, Fixture, Game, Prediction,
-    LineupPlayer, UserLineup,
+    LineupPlayer, UserLineup, UserAvatar,
 )
 
 _TEST_TABLES = (
@@ -31,6 +31,7 @@ _TEST_TABLES = (
     Prediction.__table__,
     LineupPlayer.__table__,
     UserLineup.__table__,
+    UserAvatar.__table__,
 )
 
 
