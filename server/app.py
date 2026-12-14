@@ -892,6 +892,35 @@ def _include_tokens():
     return {part.strip() for part in (request.args.get('include') or '').split(',') if part.strip()}
 
 
+def _best_game_for_fixture(fixture, games):
+    """Pick the season-scoped game for this fixture.
+
+    Prefer a kickoff within a week. If the stored date is further off, still use the
+    closest same-season team match. The caller has already dropped other seasons.
+    """
+    matches = [game for game in games if _fixture_matches_game(fixture, game.home_team, game.away_team)]
+    if not matches:
+        return None
+    aligned = [game for game in matches if _game_fixture_dates_align(game, fixture)]
+    if aligned:
+        return aligned[0]
+
+    def distance(game):
+        game_dt = getattr(game, 'game_week', None)
+        fixture_dt = getattr(fixture, 'fixture_date', None)
+        if game_dt is None or fixture_dt is None:
+            return float('inf')
+        try:
+            game_dt = _normalize_datetime_for_compare(game_dt)
+            fixture_dt = _normalize_datetime_for_compare(fixture_dt)
+            return abs((game_dt - fixture_dt).total_seconds())
+        except (TypeError, AttributeError, ValueError):
+            return float('inf')
+
+    matches.sort(key=distance)
+    return matches[0]
+
+
 def _prediction_payload(game, fixture):
     result = _compute_game_result(game, fixture)
     return {
@@ -934,7 +963,7 @@ def _serialize_week_fixtures(fixture_models, competition, *, with_form=False, le
         if with_form:
             row.update(_form_pair_for_fixture(fixture, completed))
         if user_id:
-            game = _game_for_fixture(fixture, games, league_created_at=league_cutoff)
+            game = _best_game_for_fixture(fixture, games)
             row['prediction'] = _prediction_payload(game, fixture) if game else None
         rows.append(row)
     return rows

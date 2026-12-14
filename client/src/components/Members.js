@@ -231,13 +231,6 @@ function Members() {
                         .then(data => {
                             if (signal.aborted) return
                             if (data?.error) throw new Error(data.error)
-                            return authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST', signal })
-                        })
-                        .then(() => {
-                            if (signal.aborted) return
-                            getPredictions({ silent: true })
-                            fetchLeaderboard(null, { silent: true })
-                            getAvailableRounds()
                             loadCurrentRoundAndFixtures({ preserveSelection: true })
                         })
                         .catch((err) => {
@@ -296,28 +289,6 @@ function Members() {
             })
             .finally(() => setLoadingStandings(false))
     }, [effectiveCompetition])
-
-    // On league page load: run check-results once competition is known. (Admin sync runs in league-fetch effect.)
-    useEffect(() => {
-        if (sessionState !== 'ready') return
-        if (!leagueId || !effectiveCompetition) return
-        const abort = new AbortController()
-        const timer = setTimeout(() => {
-        authenticatedFetch('/api/v1/predictions/check-results', { method: 'POST', signal: abort.signal })
-            .then(() => {
-                if (abort.signal.aborted) return
-                getPredictions({ silent: true })
-                fetchLeaderboard(null, { silent: true })
-            })
-            .catch((err) => {
-                if (err?.name === 'AbortError') return
-            })
-        }, 1500)
-        return () => {
-            clearTimeout(timer)
-            abort.abort()
-        }
-    }, [leagueId, effectiveCompetition, sessionState])
 
     // Refetch admin member predictions when member or round changes (ensures mobile Select always loads correct member's picks)
     useEffect(() => {

@@ -153,3 +153,44 @@ def test_previous_season_pick_does_not_fill_or_replace_current_fixture(client, m
         assert len(games) == 2
         assert (games[0].home_team_score, games[0].away_team_score) == (1, 2)
         assert (games[1].home_team_score, games[1].away_team_score) == (0, 0)
+
+
+def test_week_payload_includes_pick_when_stored_date_is_not_the_kickoff(client, member_setup):
+    """A same-season pick still shows on the week response when its date is more than a week off."""
+    now = datetime.now(timezone.utc)
+    kickoff = now + timedelta(days=3)
+    with app.app_context():
+        league = db.session.get(League, member_setup['league_id'])
+        league.season_started_at = now - timedelta(days=40)
+        fixture = Fixture(
+            fixture_round=12,
+            fixture_date=kickoff,
+            fixture_home_team='Bayern Munich',
+            fixture_away_team='Borussia Dortmund',
+            actual_home_score=3,
+            actual_away_score=1,
+            is_completed=True,
+            competition_slug='ger.1',
+        )
+        db.session.add(fixture)
+        db.session.flush()
+        db.session.add(Game(
+            user_id=member_setup['user_id'],
+            league_id=member_setup['league_id'],
+            home_team='Bayern Munich',
+            away_team='Borussia Dortmund',
+            home_team_score=2,
+            away_team_score=1,
+            game_week=kickoff - timedelta(days=20),
+        ))
+        db.session.commit()
+
+    response = client.get(
+        f"/api/v1/fixtures/12?competition=ger.1&include=form&league_id={member_setup['league_id']}",
+        headers=member_setup['headers'],
+    )
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body[0]['prediction']['home_team_score'] == 2
+    assert body[0]['prediction']['away_team_score'] == 1
+    assert 'private' in (response.headers.get('Cache-Control') or '')
