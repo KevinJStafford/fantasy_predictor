@@ -111,7 +111,8 @@ function MatchContextPanel({ fixtureId, homeForm, awayForm }) {
 
   if (!data) return null
 
-  const { home_form: homeForm, away_form: awayForm } = data
+  const home = data.home_form
+  const away = data.away_form
 
   return (
     <Box
@@ -126,16 +127,16 @@ function MatchContextPanel({ fixtureId, homeForm, awayForm }) {
     >
       <Box>
         <Typography variant="caption" sx={{ fontWeight: 700, color: 'success.main', display: 'block', mb: 0.5 }}>
-          {homeForm?.team || data.home_team} — last 5
+          {home?.team || data.home_team} — last 5
         </Typography>
-        <FormChips results={homeForm?.results} matches={homeForm?.matches} />
+        <FormChips results={home?.results} matches={home?.matches} />
       </Box>
 
       <Box>
         <Typography variant="caption" sx={{ fontWeight: 700, color: 'success.main', display: 'block', mb: 0.5 }}>
-          {awayForm?.team || data.away_team} — last 5
+          {away?.team || data.away_team} — last 5
         </Typography>
-        <FormChips results={awayForm?.results} matches={awayForm?.matches} />
+        <FormChips results={away?.results} matches={away?.matches} />
       </Box>
     </Box>
   )
