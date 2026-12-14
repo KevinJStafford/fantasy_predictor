@@ -27,6 +27,23 @@ const scoreFieldSx = {
     },
 }
 
+/** Digits-only attributes so iOS/Android open the number pad (not the full keyboard). */
+const scoreInputProps = {
+    inputMode: 'numeric',
+    pattern: '[0-9]*',
+    enterKeyHint: 'done',
+    autoComplete: 'off',
+    // Keep as text+pattern: type="number" often shows a decimal pad on iOS.
+    min: 0,
+    max: 20,
+}
+
+function handleScoreChange(formik, event) {
+    const { name, value } = event.target
+    const digits = String(value || '').replace(/\D/g, '').slice(0, 2)
+    formik.setFieldValue(name, digits)
+}
+
 // Helper function to parse UTC dates
 const parseUtcDate = (value) => {
     if (!value) return null
@@ -338,12 +355,12 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                             size="small"
                             id={`home_team_score_${id}`}
                             name="home_team_score"
-                            type="number"
+                            type="text"
                             variant="outlined"
                             value={formik.values.home_team_score}
-                            onChange={formik.handleChange}
+                            onChange={(e) => handleScoreChange(formik, e)}
                             error={formik.touched.home_team_score && Boolean(formik.errors.home_team_score)}
-                            inputProps={{ min: 0, max: 20, inputMode: 'numeric' }}
+                            inputProps={scoreInputProps}
                             disabled={gameStarted}
                             sx={scoreFieldSx}
                         />
@@ -352,12 +369,12 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                             size="small"
                             id={`away_team_score_${id}`}
                             name="away_team_score"
-                            type="number"
+                            type="text"
                             variant="outlined"
                             value={formik.values.away_team_score}
-                            onChange={formik.handleChange}
+                            onChange={(e) => handleScoreChange(formik, e)}
                             error={formik.touched.away_team_score && Boolean(formik.errors.away_team_score)}
-                            inputProps={{ min: 0, max: 20, inputMode: 'numeric' }}
+                            inputProps={scoreInputProps}
                             disabled={gameStarted}
                             sx={scoreFieldSx}
                         />
@@ -473,13 +490,13 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                                 id="home_team_score"
                                 name="home_team_score"
                                 label="Home Score"
-                                type="number"
+                                type="text"
                                 variant="outlined"
                                 value={formik.values.home_team_score}
-                                onChange={formik.handleChange}
+                                onChange={(e) => handleScoreChange(formik, e)}
                                 error={formik.touched.home_team_score && Boolean(formik.errors.home_team_score)}
                                 helperText={formik.touched.home_team_score && formik.errors.home_team_score}
-                                inputProps={{ min: 0, max: 20 }}
+                                inputProps={scoreInputProps}
                                 disabled={gameStarted}
                             />
                         </Grid>
@@ -495,13 +512,13 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
                                 id="away_team_score"
                                 name="away_team_score"
                                 label="Away Score"
-                                type="number"
+                                type="text"
                                 variant="outlined"
                                 value={formik.values.away_team_score}
-                                onChange={formik.handleChange}
+                                onChange={(e) => handleScoreChange(formik, e)}
                                 error={formik.touched.away_team_score && Boolean(formik.errors.away_team_score)}
                                 helperText={formik.touched.away_team_score && formik.errors.away_team_score}
-                                inputProps={{ min: 0, max: 20 }}
+                                inputProps={scoreInputProps}
                                 disabled={gameStarted}
                             />
                         </Grid>
