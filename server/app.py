@@ -4306,6 +4306,16 @@ def _fixture_date_on_or_after_league(fixture, game, league_created_at, strict_mi
         return True
 
 
+def _weekly_leaderboard_sort_key(row):
+    """Ascending key: points, then weeks won, then fewer losses, then display name."""
+    return (
+        -(row.get('points') or 0),
+        -(row.get('weeks_won') or 0),
+        row.get('losses') or 0,
+        (row.get('display_name') or '').casefold(),
+    )
+
+
 def _fixture_matches_league_competition(fixture, league):
     """True if the fixture belongs to the league's competition (so it counts for this league's leaderboard)."""
     if not fixture:
@@ -4497,6 +4507,7 @@ def get_league_leaderboard(league_id):
                         'wins': 0, 'draws': 0, 'losses': 0, 'points': 0, 'total_games': 0,
                         'weeks_won': weeks_won_map.get(lm.user.id, 0),
                     })
+                leaderboard.sort(key=_weekly_leaderboard_sort_key)
             else:
                 def _round_eq(f, r):
                     if f is None or r is None:
@@ -4556,7 +4567,7 @@ def get_league_leaderboard(league_id):
                         'points': points, 'total_games': total_games,
                         'weeks_won': weeks_won_map.get(lm.user.id, 0),
                     })
-                leaderboard.sort(key=lambda x: (x['points'], -x['losses'], x['wins'], x['draws']), reverse=True)
+                leaderboard.sort(key=_weekly_leaderboard_sort_key)
             resp = {'leaderboard': leaderboard, 'scope': 'weekly', 'current_round': display_round}
             if debug_data is not None:
                 resp['debug'] = debug_data
