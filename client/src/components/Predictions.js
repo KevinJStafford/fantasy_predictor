@@ -211,6 +211,26 @@ function Predictions({ fixture, existingPrediction, onPredictionSaved, asTableRo
     const valuesRef = useRef(formik.values)
     valuesRef.current = formik.values
 
+    // Keep the form in sync when picks are loaded or copied in from another league.
+    useEffect(() => {
+        if (formik.dirty || saving) return
+        const nextHome = existingPrediction?.home_team_score ?? ''
+        const nextAway = existingPrediction?.away_team_score ?? ''
+        if (
+            String(formik.values.home_team_score ?? '') === String(nextHome) &&
+            String(formik.values.away_team_score ?? '') === String(nextAway)
+        ) {
+            return
+        }
+        formik.resetForm({
+            values: {
+                home_team_score: nextHome,
+                away_team_score: nextAway,
+            },
+        })
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [existingPrediction?.home_team_score, existingPrediction?.away_team_score, saving])
+
     // Auto-save when both scores are valid (debounced). Only when user has changed something.
     const autoSaveTimeoutRef = useRef(null)
     const isValidScore = (v) => v !== '' && Number.isInteger(Number(v)) && Number(v) >= 0

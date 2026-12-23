@@ -20,6 +20,7 @@ from flask_restful import Resource
 
 # Local imports
 from config import app, db, api, bcrypt
+from signup_guard import validate_signup_payload, looks_like_bot_email, EMAIL_RE, email_is_registered
 # Add your model imports
 from models import (
     User, UserAvatar, Game, Prediction, Fixture, League, LeagueMembership, LeagueWeekWinner,
@@ -578,20 +579,11 @@ class Users(Resource):
     def post(self):
         try:
             data = request.get_json() or {}
-            raw_email = (data.get('email') or '').strip()
-            email = raw_email.lower() if raw_email else ''
-            password = data.get('password')
-            confirm_password = data.get('confirm_password')
-            if not email:
-                return make_response({'error': 'Email is required'}, 400)
-            pw = (str(password) if password is not None else '').strip()
-            confirm_pw = (str(confirm_password) if confirm_password is not None else '').strip()
-            if not pw:
-                return make_response({'error': 'Password is required'}, 400)
-            if pw != confirm_pw:
-                return make_response({'error': 'Password and confirmation do not match'}, 400)
-            if get_active_user_by_email(email):
-                return make_response({'error': 'An account with this email already exists'}, 400)
+            cleaned, error, status = validate_signup_payload(data)
+            if error:
+                return make_response({'error': error}, status)
+            email = cleaned['email']
+            pw = cleaned['password']
             user = User(email=email)
             user.password_hash = pw
             db.session.add(user)
@@ -634,8 +626,9 @@ api.add_resource(Users, '/api/v1/users')
 class Fixtures(Resource):
     def get(self, round_number=None):
         """Get all fixtures or fixtures for a specific round (current season only when competition set). Optional query: ?competition=slug.
+        When league_id is set, fixtures are limited to that league's competition.
         For fifa.world, round_number is Day 1/2/3... (grouped by scheduled calendar day)."""
-        competition = request.args.get('competition') or None
+        competition = _competition_slug_from_request()
         base = Fixture.query
         comp_filter = _fixture_query_competition(competition)
         if comp_filter is not None:
@@ -699,6 +692,21 @@ def _fixture_query_competition(competition_slug):
             Fixture.competition_slug == '',
         )
     return Fixture.competition_slug == competition_slug
+
+
+def _competition_slug_from_request():
+    """Competition for fixture queries.
+
+    League pages send league_id so predictions can be attached. If competition is
+    omitted, use that league's competition instead of returning every fixture in
+    the round/date range. league_id wins over a mismatched competition param.
+    """
+    league_id = request.args.get('league_id', type=int)
+    if league_id:
+        league = db.session.get(League, league_id)
+        if league is not None:
+            return getattr(league, 'competition_slug', None) or 'eng.1'
+    return request.args.get('competition') or None
 
 
 def _world_cup_day_dates(comp_filter, season_start=None):
@@ -1175,9 +1183,10 @@ def get_fixture_context(fixture_id):
 @app.route('/api/v1/fixtures/rounds', methods=['GET'])
 def get_available_rounds():
     """Get all available game week rounds from fixtures (current season only). Optional query: ?competition=slug.
+    When league_id is set, rounds are limited to that league's competition.
     For fifa.world, rounds are Day 1, Day 2, ... by scheduled calendar day."""
     try:
-        competition = request.args.get('competition') or None
+        competition = _competition_slug_from_request()
         comp_filter = _fixture_query_competition(competition)
         season_start = _current_season_start_for_competition(comp_filter)
         base = Fixture.query
@@ -1237,9 +1246,10 @@ def get_available_rounds():
 @app.route('/api/v1/fixtures/next-incomplete-round', methods=['GET'])
 def get_next_incomplete_round():
     """Return the smallest game week (round) in the current season with at least one fixture not yet completed. Optional: ?competition=slug.
+    When league_id is set, the round is chosen from that league's competition.
     For fifa.world, round is Day 1/2/3... (first day with an incomplete fixture)."""
     try:
-        competition = request.args.get('competition') or None
+        competition = _competition_slug_from_request()
         comp_filter = _fixture_query_competition(competition)
         season_start = _current_season_start_for_competition(comp_filter)
         round_num = _lowest_incomplete_fixture_round(comp_filter, season_start)
@@ -1258,10 +1268,11 @@ def get_current_round():
     """Return the default game week: the lowest round that has at least one non-completed fixture
     in the *current* season (season that contains the most recent fixture). If every round in that
     season is complete, return the last round. Optional: ?competition=slug.
+    When league_id is set, the round and fixtures come from that league's competition.
     For fifa.world, round is Day 1/2/3... (first day with an incomplete fixture, or last day)."""
     try:
         from sqlalchemy import distinct
-        competition = request.args.get('competition') or None
+        competition = _competition_slug_from_request()
         comp_filter = _fixture_query_competition(competition)
         season_start = _current_season_start_for_competition(comp_filter)
         round_num = _lowest_incomplete_fixture_round(comp_filter, season_start)
@@ -3392,7 +3403,9 @@ def update_current_user():
     updated = False
     new_email = (data.get('email') or '').strip().lower()
     if new_email and new_email != (user.email or '').lower():
-        if get_active_user_by_email(new_email):
+        if not EMAIL_RE.match(new_email) or looks_like_bot_email(new_email):
+            return make_response({'error': 'Enter a valid email address'}, 400)
+        if email_is_registered(new_email):
             return make_response({'error': 'An account with that email already exists'}, 400)
         user.email = new_email
         updated = True
@@ -3672,7 +3685,10 @@ def get_open_leagues():
                 'name': league.name,
                 'is_open': getattr(league, 'is_open', False),
                 'is_member': bool(get_league_membership(user_id, league.id)),
-                'member_count': len(league.league_memberships),
+                'member_count': sum(
+                    1 for lm in league.league_memberships
+                    if lm.user and not getattr(lm.user, 'deleted_at', None)
+                ),
             })
         return make_response({'leagues': out}, 200)
     except Exception as e:
@@ -4252,6 +4268,136 @@ def admin_create_member_prediction(league_id, member_user_id):
         return make_response({'error': str(e)}, 500)
 
 
+@app.route('/api/v1/leagues/<int:league_id>/predictions/copy-from', methods=['POST'])
+def copy_predictions_from_league(league_id):
+    """Copy the current user's unlocked picks from another league that uses the same competition.
+
+    Body: { "source_league_id": <int> }
+    Only the caller's own picks are copied. Games that have already kicked off are left unchanged.
+    Unlocked picks already saved in the target league are overwritten so both leagues match.
+    """
+    try:
+        user_id = get_current_user_id()
+        if not user_id:
+            return make_response({'error': 'User not authenticated'}, 401)
+
+        target = db.session.get(League, league_id)
+        if not target:
+            return make_response({'error': 'League not found'}, 404)
+        if not get_league_membership(user_id, league_id):
+            return make_response({'error': 'User is not a member of this league'}, 403)
+        if not _league_is_score_prediction(target):
+            return make_response({'error': 'Picks can only be copied in score-prediction leagues'}, 400)
+
+        data = request.get_json() or {}
+        source_league_id = data.get('source_league_id')
+        try:
+            source_league_id = int(source_league_id)
+        except (TypeError, ValueError):
+            return make_response({'error': 'source_league_id is required'}, 400)
+        if source_league_id == league_id:
+            return make_response({'error': 'Choose a different league to copy picks from'}, 400)
+
+        source = db.session.get(League, source_league_id)
+        if not source:
+            return make_response({'error': 'Source league not found'}, 404)
+        if not get_league_membership(user_id, source_league_id):
+            return make_response({'error': 'User is not a member of the source league'}, 403)
+        if not _league_is_score_prediction(source):
+            return make_response({'error': 'Picks can only be copied from score-prediction leagues'}, 400)
+        if _league_competition_slug(source) != _league_competition_slug(target):
+            return make_response({'error': 'Leagues must use the same competition to copy picks'}, 400)
+
+        competition_slug = _league_competition_slug(target)
+        source_cutoff = _league_leaderboard_cutoff(source)
+        target_cutoff = _league_leaderboard_cutoff(target)
+        comp_filter = _fixture_query_competition(competition_slug)
+        fixtures = Fixture.query.filter(comp_filter).all() if comp_filter is not None else Fixture.query.all()
+
+        source_games_query = Game.query.filter_by(user_id=user_id, league_id=source_league_id)
+        if source_cutoff is not None:
+            source_games_query = source_games_query.filter(
+                Game.game_week.isnot(None),
+                Game.game_week >= source_cutoff,
+            )
+        source_games = source_games_query.all()
+
+        target_games_query = Game.query.filter_by(user_id=user_id, league_id=league_id)
+        if target_cutoff is not None:
+            target_games_query = target_games_query.filter(
+                Game.game_week.isnot(None),
+                Game.game_week >= target_cutoff,
+            )
+        target_games = target_games_query.all()
+
+        copied = 0
+        updated = 0
+        unchanged = 0
+        skipped_locked = 0
+
+        for fixture in fixtures:
+            if not _fixture_matches_league_competition(fixture, target):
+                continue
+            if target_cutoff is not None and not _fixture_date_on_or_after_league(
+                fixture, None, target_cutoff, strict_missing_date=True
+            ):
+                continue
+            source_game = _game_for_fixture(fixture, source_games, source_cutoff)
+            if not source_game:
+                continue
+            if source_game.home_team_score is None or source_game.away_team_score is None:
+                continue
+            if _fixture_has_started(fixture):
+                skipped_locked += 1
+                continue
+
+            existing = _game_for_fixture(fixture, target_games, target_cutoff)
+            if (
+                existing
+                and existing.home_team_score == source_game.home_team_score
+                and existing.away_team_score == source_game.away_team_score
+            ):
+                unchanged += 1
+                continue
+
+            game, created = _upsert_user_prediction_for_fixture(
+                user_id,
+                league_id,
+                fixture,
+                source_game.home_team_score,
+                source_game.away_team_score,
+            )
+            if created:
+                copied += 1
+                target_games.append(game)
+            else:
+                updated += 1
+
+        db.session.commit()
+        total_written = copied + updated
+        if total_written == 0 and unchanged == 0:
+            message = 'No unlocked picks were available to copy from that league.'
+        elif total_written == 0:
+            message = 'Your unlocked picks already match that league.'
+        else:
+            message = f'Copied {total_written} pick{"s" if total_written != 1 else ""} from {source.name}.'
+        return make_response({
+            'message': message,
+            'copied': copied,
+            'updated': updated,
+            'unchanged': unchanged,
+            'skipped_locked': skipped_locked,
+            'source_league_id': source_league_id,
+            'target_league_id': league_id,
+        }, 200)
+    except Exception as e:
+        db.session.rollback()
+        print(f"Error copying predictions from league: {str(e)}")
+        import traceback
+        print(traceback.format_exc())
+        return make_response({'error': str(e)}, 500)
+
+
 def _league_scoring_start_at(league):
     """Datetime cutoff for leaderboard: fixtures/games on or after this count toward standings."""
     if not league:
@@ -4325,6 +4471,55 @@ def _fixture_matches_league_competition(fixture, league):
     if slug == 'eng.1':
         return comp in ('eng.1', None, '')  # '' = legacy Pulselive
     return comp == slug
+
+
+def _league_competition_slug(league):
+    """Competition this league predicts. Null/legacy leagues count as Premier League."""
+    return getattr(league, 'competition_slug', None) or 'eng.1'
+
+
+def _league_is_score_prediction(league):
+    fmt = getattr(league, 'format', None) or 'score_prediction'
+    return fmt == 'score_prediction'
+
+
+def _upsert_user_prediction_for_fixture(user_id, league_id, fixture, home_team_score, away_team_score):
+    """Create or update the user's pick for a fixture in a league. Returns (game, created)."""
+    existing_games = Game.query.filter_by(
+        user_id=user_id,
+        league_id=league_id,
+        home_team=fixture.fixture_home_team,
+        away_team=fixture.fixture_away_team,
+    ).all()
+    existing_game = next(
+        (game for game in existing_games if _game_fixture_dates_align(game, fixture)),
+        None,
+    )
+    if existing_game:
+        existing_game.home_team_score = int(home_team_score)
+        existing_game.away_team_score = int(away_team_score)
+        existing_game.game_week_name = f"Week {fixture.fixture_round}" if fixture.fixture_round else "Unknown Week"
+        existing_game.game_week = fixture.fixture_date
+        game = existing_game
+        created = False
+    else:
+        game = Game(
+            user_id=user_id,
+            league_id=league_id,
+            home_team=fixture.fixture_home_team,
+            away_team=fixture.fixture_away_team,
+            home_team_score=int(home_team_score),
+            away_team_score=int(away_team_score),
+            game_week_name=f"Week {fixture.fixture_round}" if fixture.fixture_round else "Unknown Week",
+            game_week=fixture.fixture_date,
+        )
+        db.session.add(game)
+        created = True
+    db.session.flush()
+    prediction = Prediction.query.filter_by(user_id=user_id, game_id=game.id).first()
+    if not prediction:
+        db.session.add(Prediction(user_id=user_id, game_id=game.id))
+    return game, created
 
 
 @app.route('/api/v1/leagues/<int:league_id>/leaderboard', methods=['GET'])

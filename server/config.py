@@ -115,3 +115,5 @@ try:
     app.config['SIGNUP_LEAGUE_ID'] = int(os.getenv('SIGNUP_LEAGUE_ID', '11'))
 except (TypeError, ValueError):
     app.config['SIGNUP_LEAGUE_ID'] = None
+# Optional Cloudflare Turnstile. When TURNSTILE_SECRET_KEY is set, signup requires a valid token.
+app.config['TURNSTILE_SECRET_KEY'] = os.getenv('TURNSTILE_SECRET_KEY', '')

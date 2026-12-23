@@ -398,6 +398,7 @@ class League(db.Model, SerializerMixin):
                     'notify_missing_predictions': getattr(lm, 'notify_missing_predictions', False),
                 }
                 for lm in self.league_memberships
+                if lm.user and not getattr(lm.user, 'deleted_at', None)
             ]
         else:
             data['members'] = []

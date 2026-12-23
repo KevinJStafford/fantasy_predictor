@@ -16,7 +16,9 @@ import {
     competitionSlugForLeagueView,
     competitionSlugFromLeagueUrl,
     fetchLeagueById,
+    getCachedLeagues,
     getLeagueFromSnapshot,
+    refreshUserLeagues,
     removeLeagueFromSnapshot,
 } from '../utils/leaguesSnapshot'
 import AdminPanel from './AdminPanel'
@@ -36,6 +38,14 @@ function normTeam(s) {
         .replace(/^afc\s+/, '').replace(/^fc\s+/, '')
         .replace(/\s+fc\s*$/i, '').replace(/\s+afc\s*$/i, '')
         .replace(/\s+/g, ' ')
+}
+
+function leagueCompetitionKey(league) {
+    return league?.competition_slug || 'eng.1'
+}
+
+function isScorePredictionLeague(league) {
+    return (league?.format || 'score_prediction') === 'score_prediction'
 }
 
 function mergeSavedPrediction(prev, saved) {
@@ -67,6 +77,7 @@ function Members() {
     const fixturesReqRef = useRef(0)
     const gameWeekRef = useRef('')
     const loadedFixtureKeyRef = useRef('')
+    const loadCurrentRoundAndFixturesRef = useRef(() => {})
     const [leagueId, setLeagueId] = useState(null)
     const [leaderboard, setLeaderboard] = useState([])
     const [leaderboardScope, setLeaderboardScope] = useState('full_season')
@@ -117,6 +128,12 @@ function Members() {
     const [displayNameError, setDisplayNameError] = useState(null)
     const [displayNameSaving, setDisplayNameSaving] = useState(false)
     const [adminPanelOpen, setAdminPanelOpen] = useState(false)
+    const [userLeagues, setUserLeagues] = useState(() => getCachedLeagues())
+    const [copyPicksDialogOpen, setCopyPicksDialogOpen] = useState(false)
+    const [copySourceLeagueId, setCopySourceLeagueId] = useState('')
+    const [copyingPicks, setCopyingPicks] = useState(false)
+    const [copyPicksError, setCopyPicksError] = useState(null)
+    const [copyPicksMessage, setCopyPicksMessage] = useState(null)
 
     // Prefer backend is_admin flag; fallback to member role or league creator
     const isAdmin = leagueDetail?.is_admin === true ||
@@ -129,6 +146,13 @@ function Members() {
     const isWorldCup = effectiveCompetition === 'fifa.world'
     const weekOrDayLabel = isWorldCup ? 'Day' : 'Game Week'
     const weekOrDayTitle = (num) => isWorldCup ? `Day ${num}` : `Week ${num}`
+    const copySourceLeagues = (leagueId && leagueDetail)
+        ? (userLeagues || []).filter((league) => (
+            Number(league.id) !== Number(leagueId) &&
+            isScorePredictionLeague(league) &&
+            leagueCompetitionKey(league) === leagueCompetitionKey(leagueDetail)
+        ))
+        : []
 
     // Get league_id from URL query params
     useEffect(() => {
@@ -231,7 +255,7 @@ function Members() {
                         .then(data => {
                             if (signal.aborted) return
                             if (data?.error) throw new Error(data.error)
-                            loadCurrentRoundAndFixtures({ preserveSelection: true })
+                            loadCurrentRoundAndFixturesRef.current({ preserveSelection: true })
                         })
                         .catch((err) => {
                             if (err?.name === 'AbortError') return
@@ -263,6 +287,17 @@ function Members() {
             .then(data => setCompetitions(data.competitions || []))
             .catch(() => setCompetitions([]))
     }, [])
+
+    useEffect(() => {
+        if (sessionState !== 'ready') return
+        const cached = getCachedLeagues()
+        if (cached.length) setUserLeagues(cached)
+        refreshUserLeagues(authenticatedFetch)
+            .then((leagues) => setUserLeagues(leagues || []))
+            .catch((err) => {
+                if (err?.auth || err?.status === 401) sendToLogin()
+            })
+    }, [sessionState, sendToLogin])
 
     // Fetch league standings for current competition (all except World Cup)
     const [standingsTitle, setStandingsTitle] = useState('')
@@ -301,7 +336,11 @@ function Members() {
     }, [leagueId, isAdmin, adminSelectedMemberId, adminPredictionRound])
 
     function getAvailableRounds() {
-        const q = effectiveCompetition ? `?competition=${encodeURIComponent(effectiveCompetition)}` : ''
+        if (leagueId && !effectiveCompetition) return Promise.resolve([])
+        const params = new URLSearchParams()
+        if (effectiveCompetition) params.set('competition', effectiveCompetition)
+        if (leagueId) params.set('league_id', String(leagueId))
+        const q = params.toString() ? `?${params.toString()}` : ''
         fetch(apiUrl('/api/v1/fixtures/rounds') + q)
         .then(response => {
             if (!response.ok) {
@@ -346,6 +385,7 @@ function Members() {
     }
 
     function loadCurrentRoundAndFixtures({ preserveSelection = false } = {}) {
+        if (leagueId && !effectiveCompetition) return
         if (!preserveSelection) setLoadingFixtures(true)
         const params = new URLSearchParams(weekContextQuery({ includeFixtures: true }))
         params.set('t', String(Date.now()))
@@ -380,6 +420,7 @@ function Members() {
     }
 
     function getFixtures(roundNumber = null, { background = false } = {}) {
+        if (leagueId && !effectiveCompetition) return
         const reqId = ++fixturesReqRef.current
         if (!background) setLoadingFixtures(true)
         const path = roundNumber != null ? `/api/v1/fixtures/${roundNumber}` : '/api/v1/fixtures'
@@ -605,6 +646,45 @@ function Members() {
             .finally(() => {
                 if (!silent) setLoadingLeaderboard(false)
             })
+    }
+
+    function openCopyPicksDialog() {
+        setCopyPicksError(null)
+        setCopySourceLeagueId(copySourceLeagues.length === 1 ? String(copySourceLeagues[0].id) : '')
+        setCopyPicksDialogOpen(true)
+    }
+
+    function handleCopyPicksFromLeague() {
+        if (!leagueId || !copySourceLeagueId || copyingPicks) return
+        setCopyingPicks(true)
+        setCopyPicksError(null)
+        authenticatedFetch(`/api/v1/leagues/${leagueId}/predictions/copy-from`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ source_league_id: Number(copySourceLeagueId) }),
+        })
+            .then((response) => {
+                if (response.status === 401) {
+                    sendToLogin()
+                    return null
+                }
+                return response.json().then((data) => ({ ok: response.ok, data }))
+            })
+            .then((result) => {
+                if (!result) return
+                const { ok, data } = result
+                if (!ok) throw new Error(data?.error || 'Failed to copy picks')
+                setCopyPicksDialogOpen(false)
+                setCopyPicksMessage({ type: 'success', text: data.message || 'Picks copied.' })
+                getPredictions({ silent: true })
+                if (gameWeek) getFixtures(parseInt(gameWeek, 10), { background: true })
+                else loadCurrentRoundAndFixtures({ preserveSelection: true })
+                setTimeout(() => setCopyPicksMessage(null), 6000)
+            })
+            .catch((error) => {
+                setCopyPicksError(error.message || 'Failed to copy picks')
+            })
+            .finally(() => setCopyingPicks(false))
     }
 
     function refreshLeagueDetail() {
@@ -886,7 +966,10 @@ function Members() {
             return
         }
         setLoadingAdminFixtures(true)
-        const url = apiUrl(`/api/v1/fixtures/${roundNum}`) + (effectiveCompetition ? `?competition=${encodeURIComponent(effectiveCompetition)}` : '')
+        const params = new URLSearchParams()
+        if (effectiveCompetition) params.set('competition', effectiveCompetition)
+        if (leagueId) params.set('league_id', String(leagueId))
+        const url = apiUrl(`/api/v1/fixtures/${roundNum}`) + (params.toString() ? `?${params.toString()}` : '')
         const norm = (s) => (String(s || '').toLowerCase().trim()
             .replace(/&/g, ' and ')
             .replace(/^afc\s+/, '').replace(/^fc\s+/, '')
@@ -917,6 +1000,7 @@ function Members() {
     }
 
     gameWeekRef.current = gameWeek
+    loadCurrentRoundAndFixturesRef.current = loadCurrentRoundAndFixtures
 
     // Load the default week once per league + competition. Later league-detail
     // refreshes must not swap the pick table out from under an in-progress edit.
@@ -1014,6 +1098,12 @@ function Members() {
                 {syncMessage.text}
             </Alert>
         )}
+
+        {copyPicksMessage && (
+            <Alert severity={copyPicksMessage.type} sx={{ mb: 2 }}>
+                {copyPicksMessage.text}
+            </Alert>
+        )}
         
         <Box
             sx={{
@@ -1084,6 +1174,16 @@ function Members() {
                     </Select>
                 </FormControl>
             </Box>
+            {copySourceLeagues.length > 0 && (
+                <Button
+                    variant="outlined"
+                    size="small"
+                    onClick={openCopyPicksDialog}
+                    sx={{ ml: { sm: 'auto' } }}
+                >
+                    Copy picks from another league
+                </Button>
+            )}
         </Box>
 
         {!leagueId && (
@@ -1803,6 +1903,46 @@ function Members() {
                     disabled={deletingLeague}
                 >
                     {deletingLeague ? 'Deleting…' : 'Delete league'}
+                </Button>
+            </DialogActions>
+        </Dialog>
+
+        <Dialog
+            open={copyPicksDialogOpen}
+            onClose={() => !copyingPicks && setCopyPicksDialogOpen(false)}
+            maxWidth="sm"
+            fullWidth
+        >
+            <DialogTitle>Copy picks from another league</DialogTitle>
+            <DialogContent>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                    Fill this league with your unlocked picks from another league that predicts the same competition.
+                    Games that have already kicked off stay as they are. Unlocked picks already saved here will be replaced so both leagues match.
+                </Typography>
+                <FormControl fullWidth size="small">
+                    <InputLabel id="copy-source-league-label">Copy from</InputLabel>
+                    <Select
+                        labelId="copy-source-league-label"
+                        label="Copy from"
+                        value={copySourceLeagueId}
+                        onChange={(e) => setCopySourceLeagueId(e.target.value)}
+                        disabled={copyingPicks}
+                    >
+                        {copySourceLeagues.map((league) => (
+                            <MenuItem key={league.id} value={String(league.id)}>{league.name}</MenuItem>
+                        ))}
+                    </Select>
+                </FormControl>
+                {copyPicksError && <Alert severity="error" sx={{ mt: 2 }}>{copyPicksError}</Alert>}
+            </DialogContent>
+            <DialogActions>
+                <Button onClick={() => setCopyPicksDialogOpen(false)} disabled={copyingPicks}>Cancel</Button>
+                <Button
+                    variant="contained"
+                    onClick={handleCopyPicksFromLeague}
+                    disabled={copyingPicks || !copySourceLeagueId}
+                >
+                    {copyingPicks ? 'Copying…' : 'Copy picks'}
                 </Button>
             </DialogActions>
         </Dialog>
