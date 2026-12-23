@@ -6,6 +6,7 @@ from flask import request, make_response, session, Response
 
 from config import db
 from models import LineupPlayer, User, UserLineup
+from signup_guard import validate_signup_payload
 
 MAX_LINEUP_PLAYERS = 30
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
@@ -99,17 +100,11 @@ def register_lineup_routes(app, get_current_user_id, get_active_user_by_id, get_
         """Create an account that is not added to a fantasy league."""
         try:
             data = request.get_json() or {}
-            email = (data.get('email') or '').strip().lower()
-            password = (str(data.get('password')) if data.get('password') is not None else '').strip()
-            confirm = (str(data.get('confirm_password')) if data.get('confirm_password') is not None else '').strip()
-            if not email:
-                return make_response({'error': 'Email is required'}, 400)
-            if not password:
-                return make_response({'error': 'Password is required'}, 400)
-            if password != confirm:
-                return make_response({'error': 'Password and confirmation do not match'}, 400)
-            if get_active_user_by_email(email):
-                return make_response({'error': 'An account with this email already exists'}, 400)
+            cleaned, error, status = validate_signup_payload(data)
+            if error:
+                return make_response({'error': error}, status)
+            email = cleaned['email']
+            password = cleaned['password']
             user = User(email=email)
             user.password_hash = password
             db.session.add(user)

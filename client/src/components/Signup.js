@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useCallback, useState } from 'react'
 import { TextField, Button, Box, InputAdornment, IconButton, Alert, Stack } from '@mui/material'
 import { Visibility, VisibilityOff } from '@mui/icons-material'
 import { useFormik } from 'formik'
@@ -8,12 +8,22 @@ import { apiUrl } from '../utils/api'
 import { saveToken } from '../utils/auth'
 import { writeCurrentUserSnapshot } from '../utils/currentUserSnapshot'
 import AuthShell, { AuthLink } from './AuthShell'
+import TurnstileField from './TurnstileField'
+import { turnstileEnabled } from '../utils/turnstile'
 
 function getNextRedirect(location) {
     const params = new URLSearchParams(location.search)
     const next = params.get('next')
     if (next && next.startsWith('/')) return next
     return '/leagues'
+}
+
+const HONEYPOT_SX = {
+    position: 'absolute',
+    left: '-10000px',
+    width: '1px',
+    height: '1px',
+    overflow: 'hidden',
 }
 
 function Signup({ setUser }) {
@@ -23,6 +33,10 @@ function Signup({ setUser }) {
     const [showPassword, setShowPassword] = useState(false)
     const [submitting, setSubmitting] = useState(false)
     const [signupError, setSignupError] = useState(null)
+    const [formStartedAt] = useState(() => Date.now())
+    const [website, setWebsite] = useState('')
+    const [turnstileToken, setTurnstileToken] = useState('')
+    const handleTurnstileToken = useCallback((token) => setTurnstileToken(token || ''), [])
 
     const signupSchema = yup.object().shape({
         email: yup.string().email('Invalid email').required('Email is required'),
@@ -43,6 +57,10 @@ function Signup({ setUser }) {
         },
         validationSchema: signupSchema,
         onSubmit: (values) => {
+            if (turnstileEnabled() && !turnstileToken) {
+                setSignupError('Please complete the signup check and try again.')
+                return
+            }
             setSubmitting(true)
             setSignupError(null)
             fetch(apiUrl('/api/v1/users'), {
@@ -54,6 +72,9 @@ function Signup({ setUser }) {
                     email: values.email,
                     password: values.password,
                     confirm_password: values.confirm_password,
+                    website,
+                    form_started_at: formStartedAt,
+                    turnstile_token: turnstileToken,
                 }),
             }).then((resp) => {
                 if (resp.ok) {
@@ -106,8 +127,20 @@ function Signup({ setUser }) {
                     {signupError}
                 </Alert>
             )}
-            <Box component="form" onSubmit={formik.handleSubmit}>
+            <Box component="form" onSubmit={formik.handleSubmit} sx={{ position: 'relative' }}>
                 <Stack spacing={2}>
+                    <Box aria-hidden="true" sx={HONEYPOT_SX}>
+                        <label htmlFor="website">Website</label>
+                        <input
+                            id="website"
+                            name="website"
+                            type="text"
+                            tabIndex={-1}
+                            autoComplete="off"
+                            value={website}
+                            onChange={(event) => setWebsite(event.target.value)}
+                        />
+                    </Box>
                     <TextField
                         fullWidth
                         id="email"
@@ -152,6 +185,7 @@ function Signup({ setUser }) {
                         onBlur={formik.handleBlur}
                         InputProps={{ endAdornment: passwordToggle }}
                     />
+                    <TurnstileField onToken={handleTurnstileToken} />
                     <Button
                         fullWidth
                         size="large"

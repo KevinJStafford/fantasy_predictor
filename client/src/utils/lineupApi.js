@@ -61,11 +61,12 @@ export function loginAccount(email, password) {
     return authRequest("/api/v1/login", { email, password });
 }
 
-export function signupAccount(email, password, confirmPassword) {
+export function signupAccount(email, password, confirmPassword, extra = {}) {
     return authRequest("/api/v1/starting-eleven/signup", {
         email,
         password,
         confirm_password: confirmPassword,
+        ...extra,
     });
 }
 

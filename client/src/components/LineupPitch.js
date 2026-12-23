@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
     Box,
     Button,
@@ -22,6 +22,8 @@ import {
     signupAccount,
     uploadHeadshots,
 } from "../utils/lineupApi";
+import TurnstileField from "./TurnstileField";
+import { turnstileEnabled } from "../utils/turnstile";
 
 const STORAGE_KEY = "fp-lineup-builder-v1";
 const MAX_PLAYERS = 30;
@@ -274,14 +276,26 @@ function LineupAuth({ onAuthenticated }) {
     const [confirmPassword, setConfirmPassword] = useState("");
     const [error, setError] = useState("");
     const [submitting, setSubmitting] = useState(false);
+    const [formStartedAt] = useState(() => Date.now());
+    const [website, setWebsite] = useState("");
+    const [turnstileToken, setTurnstileToken] = useState("");
+    const handleTurnstileToken = useCallback((token) => setTurnstileToken(token || ""), []);
 
     const submit = async (event) => {
         event.preventDefault();
+        if (mode === "signup" && turnstileEnabled() && !turnstileToken) {
+            setError("Please complete the signup check and try again.");
+            return;
+        }
         setSubmitting(true);
         setError("");
         try {
             const user = mode === "signup"
-                ? await signupAccount(email.trim(), password, confirmPassword)
+                ? await signupAccount(email.trim(), password, confirmPassword, {
+                    website,
+                    form_started_at: formStartedAt,
+                    turnstile_token: turnstileToken,
+                })
                 : await loginAccount(email.trim(), password);
             onAuthenticated(user);
         } catch (err) {
@@ -304,6 +318,7 @@ function LineupAuth({ onAuthenticated }) {
                 border: "1px solid rgba(0,0,0,0.06)",
                 boxShadow: "0 10px 30px rgba(20,40,28,0.06)",
                 p: 3,
+                position: "relative",
             }}
         >
             <Typography sx={{ fontWeight: 800, fontSize: "1.25rem", color: "#14281c", mb: 0.5 }}>
@@ -316,6 +331,23 @@ function LineupAuth({ onAuthenticated }) {
                 <Typography sx={{ mb: 1.5, color: "#9a3412", fontWeight: 600, fontSize: "0.9rem" }}>
                     {error}
                 </Typography>
+            )}
+            {mode === "signup" && (
+                <Box
+                    aria-hidden="true"
+                    sx={{ position: "absolute", left: "-10000px", width: "1px", height: "1px", overflow: "hidden" }}
+                >
+                    <label htmlFor="lineup-website">Website</label>
+                    <input
+                        id="lineup-website"
+                        name="website"
+                        type="text"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={website}
+                        onChange={(event) => setWebsite(event.target.value)}
+                    />
+                </Box>
             )}
             <TextField
                 label="Email"
@@ -349,6 +381,7 @@ function LineupAuth({ onAuthenticated }) {
                     sx={{ mb: 1.5 }}
                 />
             )}
+            {mode === "signup" && <TurnstileField onToken={handleTurnstileToken} />}
             <Button
                 type="submit"
                 fullWidth
