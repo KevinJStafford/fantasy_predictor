@@ -5,6 +5,7 @@
  */
 
 const STORAGE_KEY = 'fp_user_leagues_v1'
+const LAST_LEAGUE_KEY = 'fp_last_league_id'
 
 function readRaw() {
     try {
@@ -60,6 +61,57 @@ export function clearLeaguesSnapshot() {
     } catch {
         /* ignore */
     }
+}
+
+export function rememberLeagueId(leagueId) {
+    const id = Number(leagueId)
+    if (!id) return
+    try {
+        localStorage.setItem(LAST_LEAGUE_KEY, String(id))
+    } catch {
+        /* ignore quota / private mode */
+    }
+}
+
+export function getRememberedLeagueId() {
+    try {
+        const id = Number(localStorage.getItem(LAST_LEAGUE_KEY))
+        return id || null
+    } catch {
+        return null
+    }
+}
+
+export function clearRememberedLeagueId() {
+    try {
+        localStorage.removeItem(LAST_LEAGUE_KEY)
+    } catch {
+        /* ignore */
+    }
+}
+
+function memberLeagues(leagues) {
+    return (leagues || []).filter((league) => league && league.id && league.is_member !== false)
+}
+
+/**
+ * League to open from the Predict tab: last viewed league if still joined,
+ * otherwise the only league the user belongs to.
+ */
+export function resolvePredictionsLeagueId(leagues = getCachedLeagues()) {
+    const members = memberLeagues(leagues)
+    const remembered = getRememberedLeagueId()
+    if (remembered && members.some((league) => Number(league.id) === remembered)) {
+        return remembered
+    }
+    if (members.length === 1) return Number(members[0].id)
+    if (remembered && members.length === 0) return remembered
+    return null
+}
+
+export function predictionsPath(leagueId) {
+    const id = Number(leagueId) || resolvePredictionsLeagueId()
+    return id ? `/player?league=${id}` : '/player'
 }
 
 /** Competition slug from ?league= id in URL (snapshot), for initial state before React effects run. */

@@ -1,7 +1,7 @@
 // Authentication token management
 // Stores JWT token in localStorage for cross-domain authentication
 
-import { clearLeaguesSnapshot } from './leaguesSnapshot'
+import { clearLeaguesSnapshot, clearRememberedLeagueId } from './leaguesSnapshot'
 import { clearCurrentUserSnapshot } from './currentUserSnapshot'
 
 export const TOKEN_KEY = 'fantasy_predictor_token';
@@ -40,6 +40,7 @@ export const getToken = () => {
 export const removeToken = () => {
     localStorage.removeItem(TOKEN_KEY);
     clearLeaguesSnapshot();
+    clearRememberedLeagueId();
     clearCurrentUserSnapshot();
 };
 

@@ -29,14 +29,28 @@ html[data-color-mode="dark"] {
   color-scheme: dark;
 }
 
+html {
+  min-height: 100%;
+  min-height: 100dvh;
+}
+
 body {
   margin: 0;
   background: var(--brand-bg);
   color: var(--brand-text);
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 #root {
   min-height: 100vh;
+  min-height: 100dvh;
+}
+
+@media (max-width: 899.95px) {
+  body.has-bottom-nav {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .nav_logo {
