@@ -5,7 +5,7 @@ import {useEffect, useRef, useState} from 'react'
 import { useLocation, useHistory } from 'react-router-dom'
 import {
     Typography, Button, Box, Alert, Card, CardContent, Grid, Chip, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper,
-    Dialog, DialogTitle, DialogContent, DialogActions, TextField, IconButton, Select, MenuItem, FormControl, InputLabel, FormControlLabel, Checkbox
+    Dialog, DialogTitle, DialogContent, DialogActions, TextField, Select, MenuItem, FormControl, InputLabel, FormControlLabel, Checkbox
 } from '@mui/material'
 import EditIcon from '@mui/icons-material/Edit'
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings'
@@ -24,6 +24,7 @@ import {
     resolvePredictionsLeagueId,
 } from '../utils/leaguesSnapshot'
 import AdminPanel from './AdminPanel'
+import AdminMemberPredictions from './AdminMemberPredictions'
 
 /** True once kickoff has passed (or fixture marked completed). ESPN may publish 0-0 before kickoff. */
 function fixtureHasStarted(fixture) {
@@ -102,14 +103,7 @@ function Members() {
     const [deleteLeagueError, setDeleteLeagueError] = useState(null)
     const [removingMemberId, setRemovingMemberId] = useState(null)
     const [updatingRoleId, setUpdatingRoleId] = useState(null)
-    const [adminMemberPredictions, setAdminMemberPredictions] = useState([])
-    const [adminSelectedMemberId, setAdminSelectedMemberId] = useState('')
-    const [loadingMemberPredictions, setLoadingMemberPredictions] = useState(false)
-    const [editPredictionDialog, setEditPredictionDialog] = useState(null) // { gameId, home_team, away_team, home_team_score, away_team_score }
-    const [addPredictionDialog, setAddPredictionDialog] = useState(null) // { home_team, away_team, home_team_score, away_team_score } for missed pick
-    const [adminPredictionRound, setAdminPredictionRound] = useState('')
-    const [adminFixturesForRound, setAdminFixturesForRound] = useState([])
-    const [loadingAdminFixtures, setLoadingAdminFixtures] = useState(false)
+    const [adminPredictionsRefreshKey, setAdminPredictionsRefreshKey] = useState(0)
     const [roundOverrideDialog, setRoundOverrideDialog] = useState(null) // { fixtureId, home_team, away_team, current_round, new_round, manual_round_override }
     const [savingRoundOverride, setSavingRoundOverride] = useState(false)
     const [backfillDialogOpen, setBackfillDialogOpen] = useState(false)
@@ -341,16 +335,6 @@ function Members() {
             })
             .finally(() => setLoadingStandings(false))
     }, [effectiveCompetition])
-
-    // Refetch admin member predictions when member or round changes (ensures mobile Select always loads correct member's picks)
-    useEffect(() => {
-        if (!leagueId || !isAdmin) return
-        const memberId = adminSelectedMemberId && String(adminSelectedMemberId).trim() ? Number(adminSelectedMemberId) : null
-        if (memberId) handleFetchMemberPredictions(memberId)
-        else setAdminMemberPredictions([])
-        const round = adminPredictionRound != null && String(adminPredictionRound).trim() !== '' ? Number(adminPredictionRound) : null
-        if (round != null && !Number.isNaN(round)) getAdminFixturesForRound(round)
-    }, [leagueId, isAdmin, adminSelectedMemberId, adminPredictionRound])
 
     function getAvailableRounds() {
         if (leagueId && !effectiveCompetition) return Promise.resolve([])
@@ -880,61 +864,6 @@ function Members() {
             .finally(() => setUpdatingRoleId(null))
     }
 
-    function handleFetchMemberPredictions(memberUserId) {
-        if (!leagueId || !memberUserId) return
-        setLoadingMemberPredictions(true)
-        setAdminMemberPredictions([])
-        authenticatedFetch(`/api/v1/leagues/${leagueId}/members/${memberUserId}/predictions`)
-            .then(res => {
-                if (!res.ok) throw new Error('Failed to load predictions')
-                return res.json()
-            })
-            .then(data => {
-                setAdminMemberPredictions(data.predictions || [])
-            })
-            .catch(() => setAdminMemberPredictions([]))
-            .finally(() => setLoadingMemberPredictions(false))
-    }
-
-    function handleAdminUpdatePrediction(gameId, home_team_score, away_team_score) {
-        if (!leagueId || gameId == null) return
-        authenticatedFetch(`/api/v1/leagues/${leagueId}/games/${gameId}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ home_team_score: Number(home_team_score), away_team_score: Number(away_team_score) })
-        })
-            .then(res => {
-                if (!res.ok) return res.json().then(data => { throw new Error(data.error || 'Failed to update') })
-                setEditPredictionDialog(null)
-                handleFetchMemberPredictions(adminSelectedMemberId)
-                fetchLeaderboard()
-            })
-            .catch(err => {
-                setSyncMessage({ type: 'error', text: err.message || 'Failed to update prediction' })
-                setTimeout(() => setSyncMessage(null), 5000)
-            })
-    }
-
-    function handleAdminCreatePrediction(memberUserId, home_team, away_team, home_team_score, away_team_score) {
-        if (!leagueId || !memberUserId) return
-        authenticatedFetch(`/api/v1/leagues/${leagueId}/members/${memberUserId}/predictions`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ home_team, away_team, home_team_score: Number(home_team_score), away_team_score: Number(away_team_score) })
-        })
-            .then(res => {
-                if (!res.ok) return res.json().then(data => { throw new Error(data.error || 'Failed to add prediction') })
-                setAddPredictionDialog(null)
-                handleFetchMemberPredictions(adminSelectedMemberId)
-                if (adminPredictionRound) getAdminFixturesForRound(Number(adminPredictionRound))
-                fetchLeaderboard()
-            })
-            .catch(err => {
-                setSyncMessage({ type: 'error', text: err.message || 'Failed to add prediction' })
-                setTimeout(() => setSyncMessage(null), 5000)
-            })
-    }
-
     function handleAdminSetFixtureRound() {
         if (!leagueId || !roundOverrideDialog?.fixtureId) return
         const parsedRound = parseInt(roundOverrideDialog.new_round, 10)
@@ -965,7 +894,7 @@ function Members() {
                 })
                 setTimeout(() => setSyncMessage(null), 6000)
                 getAvailableRounds()
-                if (adminPredictionRound) getAdminFixturesForRound(Number(adminPredictionRound))
+                setAdminPredictionsRefreshKey((key) => key + 1)
                 if (gameWeek) getFixtures(Number(gameWeek), { background: true })
                 getPredictions()
                 fetchLeaderboard()
@@ -975,45 +904,6 @@ function Members() {
                 setTimeout(() => setSyncMessage(null), 5000)
             })
             .finally(() => setSavingRoundOverride(false))
-    }
-
-    function getAdminFixturesForRound(roundNum) {
-        if (roundNum == null || roundNum === '') {
-            setAdminFixturesForRound([])
-            return
-        }
-        setLoadingAdminFixtures(true)
-        const params = new URLSearchParams()
-        if (effectiveCompetition) params.set('competition', effectiveCompetition)
-        if (leagueId) params.set('league_id', String(leagueId))
-        const url = apiUrl(`/api/v1/fixtures/${roundNum}`) + (params.toString() ? `?${params.toString()}` : '')
-        const norm = (s) => (String(s || '').toLowerCase().trim()
-            .replace(/&/g, ' and ')
-            .replace(/^afc\s+/, '').replace(/^fc\s+/, '')
-            .replace(/\s+fc\s*$/i, '').replace(/\s+afc\s*$/i, '')
-            .replace(/\s+/g, ' ')
-        )
-        fetch(url)
-            .then(res => res.ok ? res.json() : [])
-            .then(data => {
-                const list = Array.isArray(data) ? data : []
-                const seen = new Set()
-                const deduped = list.filter(f => {
-                    const home = f.fixture_home_team || f.home_team || ''
-                    const away = f.fixture_away_team || f.away_team || ''
-                    const key = `${norm(home)}|${norm(away)}`
-                    if (seen.has(key)) return false
-                    seen.add(key)
-                    return true
-                })
-                setAdminFixturesForRound([...deduped].sort((a, b) => {
-                    const ad = a?.fixture_date ? new Date(a.fixture_date).getTime() : 0
-                    const bd = b?.fixture_date ? new Date(b.fixture_date).getTime() : 0
-                    return ad - bd
-                }))
-            })
-            .catch(() => setAdminFixturesForRound([]))
-            .finally(() => setLoadingAdminFixtures(false))
     }
 
     gameWeekRef.current = gameWeek
@@ -1728,137 +1618,22 @@ function Members() {
                 startingNewSeason={startingNewSeason}
             >
                 {leagueMembers.length > 0 && (
-                    <Box>
-                        <Typography variant="subtitle2" sx={{ mb: 1 }}>Edit predictions &amp; fixture {isWorldCup ? 'days' : 'weeks'}</Typography>
-                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mb: 2 }}>
-                            <FormControl size="small" fullWidth>
-                                <InputLabel>Select member</InputLabel>
-                                <Select
-                                    value={adminSelectedMemberId}
-                                    label="Select member"
-                                    onChange={(e) => setAdminSelectedMemberId(e.target.value)}
-                                >
-                                    <MenuItem value="">—</MenuItem>
-                                    {leagueMembers.map((m) => (
-                                        <MenuItem key={m.id} value={String(m.id)}>{m.display_name}</MenuItem>
-                                    ))}
-                                </Select>
-                            </FormControl>
-                            <FormControl size="small" fullWidth>
-                                <InputLabel>{weekOrDayLabel}</InputLabel>
-                                <Select
-                                    value={adminPredictionRound || ''}
-                                    label={weekOrDayLabel}
-                                    onChange={(e) => {
-                                        const r = e.target.value
-                                        setAdminPredictionRound(r)
-                                        if (!r) setAdminFixturesForRound([])
-                                    }}
-                                >
-                                    <MenuItem value="">—</MenuItem>
-                                    {availableRounds.map((r) => (
-                                        <MenuItem key={r} value={String(r)}>{weekOrDayTitle(r)}</MenuItem>
-                                    ))}
-                                </Select>
-                            </FormControl>
-                        </Box>
-                        {loadingMemberPredictions ? (
-                            <Typography variant="body2">Loading predictions...</Typography>
-                        ) : adminSelectedMemberId && adminPredictionRound && adminFixturesForRound.length > 0 ? (
-                            <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 360, overflow: 'auto' }}>
-                                <Table size="small" stickyHeader>
-                                    <TableHead>
-                                        <TableRow>
-                                            <TableCell>Match</TableCell>
-                                            <TableCell align="center">Pred</TableCell>
-                                            <TableCell align="center">Actual</TableCell>
-                                            <TableCell align="right">Action</TableCell>
-                                        </TableRow>
-                                    </TableHead>
-                                    <TableBody>
-                                        {adminFixturesForRound.map((fix) => {
-                                            const home = fix.fixture_home_team || fix.home_team || ''
-                                            const away = fix.fixture_away_team || fix.away_team || ''
-                                            const norm = (s) => (String(s || '').toLowerCase().trim()
-                                                .replace(/&/g, ' and ')
-                                                .replace(/^afc\s+/, '').replace(/^fc\s+/, '')
-                                                .replace(/\s+fc\s*$/i, '').replace(/\s+afc\s*$/i, '')
-                                                .replace(/\s+/g, ' ')
-                                            )
-                                            const pred = adminMemberPredictions.find(p => p?.fixture?.id && fix?.id && Number(p.fixture.id) === Number(fix.id))
-                                                || adminMemberPredictions.find(p => p?.home_team != null && p?.away_team != null && norm(p.home_team) === norm(home) && norm(p.away_team) === norm(away))
-                                            const actualFromPred = pred?.fixture && pred.fixture.actual_home_score != null && pred.fixture.actual_away_score != null
-                                                ? `${pred.fixture.actual_home_score}–${pred.fixture.actual_away_score}`
-                                                : (fix.actual_home_score != null && fix.actual_away_score != null ? `${fix.actual_home_score}–${fix.actual_away_score}` : '–')
-                                            return (
-                                                <TableRow key={fix.id || `${home}-${away}`}>
-                                                    <TableCell sx={{ fontSize: '0.8rem' }}>{home} vs {away}</TableCell>
-                                                    <TableCell align="center" sx={{ fontSize: '0.8rem' }}>
-                                                        {pred ? `${pred.home_team_score ?? '–'}–${pred.away_team_score ?? '–'}` : <Typography variant="body2" color="text.secondary">No pick</Typography>}
-                                                    </TableCell>
-                                                    <TableCell align="center" sx={{ color: 'text.secondary', fontSize: '0.8rem' }}>
-                                                        {actualFromPred}
-                                                    </TableCell>
-                                                    <TableCell align="right">
-                                                        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5, flexWrap: 'wrap' }}>
-                                                            <Button
-                                                                size="small"
-                                                                variant="text"
-                                                                onClick={() => setRoundOverrideDialog({
-                                                                    fixtureId: fix.id,
-                                                                    home_team: home,
-                                                                    away_team: away,
-                                                                    current_round: fix.fixture_round,
-                                                                    new_round: String(fix.fixture_round ?? ''),
-                                                                    manual_round_override: true,
-                                                                })}
-                                                            >
-                                                                Set {isWorldCup ? 'day' : 'week'}
-                                                            </Button>
-                                                            {pred ? (
-                                                                <IconButton
-                                                                    size="small"
-                                                                    aria-label="Edit prediction"
-                                                                    onClick={() => setEditPredictionDialog({
-                                                                        gameId: pred.id,
-                                                                        home_team: pred.home_team,
-                                                                        away_team: pred.away_team,
-                                                                        home_team_score: pred.home_team_score ?? 0,
-                                                                        away_team_score: pred.away_team_score ?? 0
-                                                                    })}
-                                                                >
-                                                                    <EditIcon fontSize="small" />
-                                                                </IconButton>
-                                                            ) : (
-                                                                <Button
-                                                                    size="small"
-                                                                    variant="outlined"
-                                                                    onClick={() => setAddPredictionDialog({
-                                                                        home_team: home,
-                                                                        away_team: away,
-                                                                        home_team_score: 0,
-                                                                        away_team_score: 0
-                                                                    })}
-                                                                >
-                                                                    Add
-                                                                </Button>
-                                                            )}
-                                                        </Box>
-                                                    </TableCell>
-                                                </TableRow>
-                                            )
-                                        })}
-                                    </TableBody>
-                                </Table>
-                            </TableContainer>
-                        ) : adminSelectedMemberId && adminPredictionRound && !loadingAdminFixtures && adminFixturesForRound.length === 0 ? (
-                            <Typography variant="body2" color="text.secondary">No fixtures for this {isWorldCup ? 'day' : 'week'}.</Typography>
-                        ) : adminSelectedMemberId && !adminPredictionRound ? (
-                            <Typography variant="body2" color="text.secondary">Select a {isWorldCup ? 'day' : 'game week'} to view or add predictions.</Typography>
-                        ) : (
-                            <Typography variant="body2" color="text.secondary">Select a member and {isWorldCup ? 'day' : 'game week'} to edit or add missed picks.</Typography>
-                        )}
-                    </Box>
+                    <AdminMemberPredictions
+                        leagueId={leagueId}
+                        members={leagueMembers}
+                        availableRounds={availableRounds}
+                        isWorldCup={isWorldCup}
+                        weekOrDayLabel={weekOrDayLabel}
+                        weekOrDayTitle={weekOrDayTitle}
+                        effectiveCompetition={effectiveCompetition}
+                        refreshKey={adminPredictionsRefreshKey}
+                        onSaved={() => fetchLeaderboard(null, { silent: true })}
+                        onError={(text) => {
+                            setSyncMessage({ type: 'error', text })
+                            setTimeout(() => setSyncMessage(null), 5000)
+                        }}
+                        onSetFixtureRound={setRoundOverrideDialog}
+                    />
                 )}
             </AdminPanel>
         )}
@@ -1991,49 +1766,6 @@ function Members() {
             </DialogActions>
         </Dialog>
 
-        {/* Edit prediction (admin) */}
-        <Dialog open={!!editPredictionDialog} onClose={() => setEditPredictionDialog(null)} maxWidth="xs" fullWidth>
-            <DialogTitle>Edit prediction</DialogTitle>
-            {editPredictionDialog && (
-                <>
-                    <DialogContent>
-                        <Typography variant="body2" sx={{ mb: 2 }}>{editPredictionDialog.home_team} vs {editPredictionDialog.away_team}</Typography>
-                        <TextField
-                            label="Home score"
-                            type="number"
-                            inputProps={{ min: 0 }}
-                            value={editPredictionDialog.home_team_score}
-                            onChange={(e) => setEditPredictionDialog(prev => ({ ...prev, home_team_score: e.target.value }))}
-                            fullWidth
-                            sx={{ mb: 2 }}
-                        />
-                        <TextField
-                            label="Away score"
-                            type="number"
-                            inputProps={{ min: 0 }}
-                            value={editPredictionDialog.away_team_score}
-                            onChange={(e) => setEditPredictionDialog(prev => ({ ...prev, away_team_score: e.target.value }))}
-                            fullWidth
-                        />
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={() => setEditPredictionDialog(null)}>Cancel</Button>
-                        <Button
-                            variant="contained"
-                            color="primary"
-                            onClick={() => handleAdminUpdatePrediction(
-                                editPredictionDialog.gameId,
-                                editPredictionDialog.home_team_score,
-                                editPredictionDialog.away_team_score
-                            )}
-                        >
-                            Save
-                        </Button>
-                    </DialogActions>
-                </>
-            )}
-        </Dialog>
-
         {/* Set fixture week/day (admin) */}
         <Dialog open={!!roundOverrideDialog} onClose={() => !savingRoundOverride && setRoundOverrideDialog(null)} maxWidth="xs" fullWidth>
             <DialogTitle>Set {isWorldCup ? 'day' : 'game week'}</DialogTitle>
@@ -2069,52 +1801,6 @@ function Members() {
                         <Button onClick={() => setRoundOverrideDialog(null)} disabled={savingRoundOverride}>Cancel</Button>
                         <Button onClick={handleAdminSetFixtureRound} variant="contained" disabled={savingRoundOverride}>
                             {savingRoundOverride ? 'Saving...' : 'Save'}
-                        </Button>
-                    </DialogActions>
-                </>
-            )}
-        </Dialog>
-
-        {/* Add prediction for missed pick (admin) */}
-        <Dialog open={!!addPredictionDialog} onClose={() => setAddPredictionDialog(null)} maxWidth="xs" fullWidth>
-            <DialogTitle>Add prediction (missed pick)</DialogTitle>
-            {addPredictionDialog && (
-                <>
-                    <DialogContent>
-                        <Typography variant="body2" sx={{ mb: 2 }}>{addPredictionDialog.home_team} vs {addPredictionDialog.away_team}</Typography>
-                        <Typography variant="caption" display="block" color="text.secondary" sx={{ mb: 2 }}>Enter the score to record for this member. It will be scored as Win/Draw/Loss if the fixture has results.</Typography>
-                        <TextField
-                            label="Home score"
-                            type="number"
-                            inputProps={{ min: 0 }}
-                            value={addPredictionDialog.home_team_score}
-                            onChange={(e) => setAddPredictionDialog(prev => ({ ...prev, home_team_score: e.target.value }))}
-                            fullWidth
-                            sx={{ mb: 2 }}
-                        />
-                        <TextField
-                            label="Away score"
-                            type="number"
-                            inputProps={{ min: 0 }}
-                            value={addPredictionDialog.away_team_score}
-                            onChange={(e) => setAddPredictionDialog(prev => ({ ...prev, away_team_score: e.target.value }))}
-                            fullWidth
-                        />
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={() => setAddPredictionDialog(null)}>Cancel</Button>
-                        <Button
-                            variant="contained"
-                            color="primary"
-                            onClick={() => handleAdminCreatePrediction(
-                                Number(adminSelectedMemberId),
-                                addPredictionDialog.home_team,
-                                addPredictionDialog.away_team,
-                                addPredictionDialog.home_team_score,
-                                addPredictionDialog.away_team_score
-                            )}
-                        >
-                            Save
                         </Button>
                     </DialogActions>
                 </>
