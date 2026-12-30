@@ -26,7 +26,7 @@ export default function AdminPanel({
         <Drawer anchor="left" open={open} onClose={onClose}>
             <Box
                 sx={{
-                    width: { xs: '100vw', sm: 400 },
+                    width: { xs: '100vw', sm: 460 },
                     maxWidth: '100vw',
                     p: 2,
                     display: 'flex',

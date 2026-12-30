@@ -4033,16 +4033,11 @@ def admin_update_prediction(league_id, game_id):
             game.home_team_score = int(home_team_score)
         if away_team_score is not None:
             game.away_team_score = int(away_team_score)
-        # Recompute game_result if fixture is completed
-        fixture = Fixture.query.filter_by(
-            fixture_home_team=game.home_team,
-            fixture_away_team=game.away_team
-        ).first()
-        if not fixture and game.home_team and game.away_team:
-            for f in Fixture.query.all():
-                if (f.fixture_home_team or '').lower().strip() == (game.home_team or '').lower().strip() and (f.fixture_away_team or '').lower().strip() == (game.away_team or '').lower().strip():
-                    fixture = f
-                    break
+        # Recompute game_result if fixture is completed, using this league's competition fixtures.
+        league_comp = _league_competition_slug(league)
+        comp_filter = _fixture_query_competition(league_comp)
+        league_fixtures = Fixture.query.filter(comp_filter).all() if comp_filter is not None else Fixture.query.all()
+        fixture = _fixture_for_game(game, league_comp, fixtures_list=league_fixtures)
         if fixture:
             result = _compute_game_result(game, fixture)
             game.game_result = result
@@ -4210,13 +4205,14 @@ def admin_create_member_prediction(league_id, member_user_id):
             return make_response({'error': 'home_team and away_team are required'}, 400)
         # Find the current-season fixture; the same pairing exists in prior seasons.
         season_cutoff = _league_leaderboard_cutoff(league)
+        league_comp = _league_competition_slug(league)
+        comp_filter = _fixture_query_competition(league_comp)
+        candidate_fixtures = Fixture.query.filter(comp_filter).all() if comp_filter is not None else Fixture.query.all()
         fixture = None
-        for f in Fixture.query.all():
-            names_match = (
-                (f.fixture_home_team or '').lower().strip() == home_team.lower()
-                and (f.fixture_away_team or '').lower().strip() == away_team.lower()
-            )
-            if not names_match or not _fixture_matches_league_competition(f, league):
+        for f in candidate_fixtures:
+            if not _fixture_matches_game(f, home_team, away_team):
+                continue
+            if not _fixture_matches_league_competition(f, league):
                 continue
             if season_cutoff is not None and not _fixture_date_on_or_after_league(
                 f, None, season_cutoff, strict_missing_date=True
