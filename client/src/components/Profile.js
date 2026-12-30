@@ -392,7 +392,7 @@ function Profile() {
                             <input
                                 ref={avatarInputRef}
                                 type="file"
-                                accept="image/jpeg,image/png,image/webp"
+                                accept="image/jpeg,image/png,image/webp,image/*"
                                 style={{ display: 'none' }}
                                 onChange={handleAvatarChange}
                             />

@@ -23,6 +23,7 @@ import {
     upsertLeagueInSnapshot,
 } from '../utils/leaguesSnapshot'
 import { fetchCurrentUser } from '../utils/currentUserSnapshot'
+import { shareOrCopyUrl } from '../utils/share'
 
 function competitionLabel(slug, competitions) {
     if (!slug) return 'Premier League'
@@ -225,6 +226,7 @@ function Leagues() {
     const [joinOpenDisplayName, setJoinOpenDisplayName] = useState('')
     const [joinOpenError, setJoinOpenError] = useState(null)
     const [copySnackbarOpen, setCopySnackbarOpen] = useState(false)
+    const [shareSnackbarMessage, setShareSnackbarMessage] = useState('Share link copied to clipboard')
     const [pageFlash, setPageFlash] = useState(null)
     const history = useHistory()
     const location = useLocation()
@@ -320,7 +322,19 @@ function Leagues() {
 
     function handleCopyShareLink(league) {
         const url = getShareLink(league.invite_code)
-        navigator.clipboard.writeText(url).then(() => setCopySnackbarOpen(true)).catch(() => {})
+        shareOrCopyUrl({
+            url,
+            title: `Join ${league.name} on Fantasy Predictor`,
+            text: `Join my Fantasy Predictor league with invite code ${league.invite_code}`,
+        }).then((result) => {
+            if (result === 'copied') {
+                setShareSnackbarMessage('Share link copied to clipboard')
+                setCopySnackbarOpen(true)
+            } else if (result === 'failed') {
+                setShareSnackbarMessage(`Could not share automatically. Invite link: ${url}`)
+                setCopySnackbarOpen(true)
+            }
+        })
     }
 
     function handleJoinLeague() {
@@ -838,8 +852,9 @@ function Leagues() {
                         open={copySnackbarOpen}
                         autoHideDuration={3000}
                         onClose={() => setCopySnackbarOpen(false)}
-                        message="Share link copied to clipboard"
+                        message={shareSnackbarMessage}
                         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+                        sx={{ bottom: { xs: 'calc(72px + env(safe-area-inset-bottom, 0px))', md: 24 } }}
                     />
                 </Container>
             </Box>

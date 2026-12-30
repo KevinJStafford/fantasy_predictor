@@ -5,7 +5,7 @@ import { Box, AppBar, Toolbar, IconButton, Menu, MenuItem, ListItemIcon, ListIte
 import AccountBoxIcon from '@mui/icons-material/AccountBox';
 import PersonIcon from '@mui/icons-material/Person';
 import LogoutIcon from '@mui/icons-material/Logout';
-import { useHistory, Link } from 'react-router-dom';
+import { useHistory, useLocation, Link } from 'react-router-dom';
 import { getToken, removeToken } from '../utils/auth';
 import { authenticatedFetch, apiUrl } from '../utils/api';
 import {
@@ -13,36 +13,46 @@ import {
     fetchCurrentUser,
     getCachedCurrentUser,
 } from '../utils/currentUserSnapshot';
+import BottomNav, { APP_TABS, isAppShellPath } from './BottomNav';
 
 function Navbar() {
     const theme = useTheme();
     const history = useHistory();
+    const location = useLocation();
     const [anchorEl, setAnchorEl] = React.useState(null);
     const [user, setUser] = React.useState(() => getCachedCurrentUser());
+    const [isLoggedIn, setIsLoggedIn] = React.useState(() => !!getToken());
     const open = Boolean(anchorEl);
     const publicUrl = process.env.PUBLIC_URL || '';
     const logoLightUrl = `${publicUrl}/header_logo.png?v=4`;
     const logoDarkUrl = `${publicUrl}/header_logo_dark.png?v=4`;
-    const isLoggedIn = !!getToken();
     const isDark = theme.palette.mode === 'dark';
+    const showAppNav = isLoggedIn && isAppShellPath(location.pathname);
 
     const fetchUser = React.useCallback(() => {
         if (!getToken()) {
             setUser(null);
+            setIsLoggedIn(false);
             clearCurrentUserSnapshot();
             return;
         }
+        setIsLoggedIn(true);
         fetchCurrentUser(authenticatedFetch).then((u) => {
             if (!u && getToken()) {
                 removeToken();
+                setIsLoggedIn(false);
             }
             setUser(u);
         });
     }, []);
 
     useEffect(() => {
+        setIsLoggedIn(!!getToken());
+    }, [location.pathname]);
+
+    useEffect(() => {
         fetchUser();
-    }, [fetchUser, isLoggedIn]);
+    }, [fetchUser]);
 
     useEffect(() => {
         const onUserUpdated = () => fetchUser();
@@ -62,23 +72,9 @@ function Navbar() {
 
     const handleLogout = () => {
         removeToken();
+        setIsLoggedIn(false);
         setAnchorEl(null);
         history.push('/');
-    };
-
-    const handleBrackets = () => {
-        setAnchorEl(null);
-        history.push('/brackets');
-    };
-
-    const handleMyLeagues = () => {
-        setAnchorEl(null);
-        history.push('/leagues');
-    };
-
-    const handlePlayer = () => {
-        setAnchorEl(null);
-        history.push('/player');
     };
 
     const handleProfile = () => {
@@ -86,7 +82,10 @@ function Navbar() {
         history.push('/profile');
     };
 
+    const homePath = isLoggedIn ? '/leagues' : '/';
+
     return (
+        <>
         <AppBar
             position="sticky"
             elevation={0}
@@ -100,6 +99,9 @@ function Navbar() {
                 borderColor: 'divider',
                 overflow: 'hidden',
                 color: 'text.primary',
+                pt: 'env(safe-area-inset-top, 0px)',
+                pl: 'env(safe-area-inset-left, 0px)',
+                pr: 'env(safe-area-inset-right, 0px)',
             }}
         >
             <Toolbar
@@ -112,17 +114,18 @@ function Navbar() {
                     maxWidth: 1280,
                     width: '100%',
                     mx: 'auto',
+                    gap: 1,
                 }}
             >
                 <Box
                     component={Link}
-                    to="/"
+                    to={homePath}
                     aria-label="Fantasy Predictor home"
                     sx={{
                         display: 'flex',
                         alignItems: 'center',
                         minWidth: 0,
-                        flex: '1 1 0',
+                        flex: { xs: '1 1 0', md: '0 1 auto' },
                         mr: { xs: 0.5, sm: 1 },
                         height: { xs: 36, sm: 44 },
                         flexShrink: 0,
@@ -172,19 +175,52 @@ function Navbar() {
                         />
                     </Box>
                 </Box>
+                {showAppNav && (
+                    <Box
+                        sx={{
+                            display: { xs: 'none', md: 'flex' },
+                            alignItems: 'center',
+                            gap: 0.5,
+                            flex: 1,
+                            justifyContent: 'center',
+                        }}
+                    >
+                        {APP_TABS.map((tab) => {
+                            const active = tab.match(location.pathname);
+                            return (
+                                <Button
+                                    key={tab.id}
+                                    onClick={() => history.push(typeof tab.href === 'function' ? tab.href() : tab.path)}
+                                    sx={{
+                                        color: active ? 'primary.main' : 'text.primary',
+                                        fontWeight: active ? 700 : 600,
+                                        fontFamily: 'var(--landing-font)',
+                                        textTransform: 'none',
+                                        borderRadius: 99,
+                                        px: 1.75,
+                                        bgcolor: active ? 'primary.light' : 'transparent',
+                                    }}
+                                >
+                                    {tab.label === 'Predict' ? 'Predictions' : tab.label}
+                                </Button>
+                            );
+                        })}
+                    </Box>
+                )}
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1.5 }, flexShrink: 0 }}>
                     {!isLoggedIn && (
                         <>
                             <Button
                                 onClick={() => history.push('/login')}
                                 sx={{
-                                    display: { xs: 'none', sm: 'inline-flex' },
+                                    display: { xs: 'inline-flex', sm: 'inline-flex' },
                                     color: 'text.primary',
                                     fontWeight: 600,
                                     fontFamily: 'var(--landing-font)',
                                     textTransform: 'none',
                                     borderRadius: 99,
-                                    px: 2,
+                                    px: { xs: 1.25, sm: 2 },
+                                    minWidth: 0,
                                 }}
                             >
                                 Log in
@@ -250,15 +286,6 @@ function Navbar() {
                             <ListItemIcon><PersonIcon fontSize="small" /></ListItemIcon>
                             <ListItemText>Profile</ListItemText>
                         </MenuItem>
-                        <MenuItem onClick={handleBrackets}>
-                            <ListItemText>Brackets</ListItemText>
-                        </MenuItem>
-                        <MenuItem onClick={handleMyLeagues}>
-                            <ListItemText>My leagues</ListItemText>
-                        </MenuItem>
-                        <MenuItem onClick={handlePlayer}>
-                            <ListItemText>League / Predictions</ListItemText>
-                        </MenuItem>
                         <MenuItem onClick={handleLogout}>
                             <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
                             <ListItemText>Log out</ListItemText>
@@ -267,6 +294,8 @@ function Navbar() {
                 </Box>
             </Toolbar>
         </AppBar>
+        {showAppNav && <BottomNav />}
+        </>
     );
 }
 

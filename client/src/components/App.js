@@ -1,8 +1,10 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
-import { Switch, Route, Redirect } from "react-router-dom";
+import { Switch, Route, Redirect, useLocation } from "react-router-dom";
 
 import Navbar from './Navbar';
 import LandingGrid from "./LandingGrid";
+import OfflineBanner from "./OfflineBanner";
+import { getToken } from "../utils/auth";
 
 const Signup = lazy(() => import('./Signup'));
 const Login = lazy(() => import('./Login'));
@@ -22,6 +24,14 @@ function RouteFallback() {
       Loading…
     </div>
   );
+}
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
 }
 
 function isStartingElevenHost() {
@@ -57,11 +67,19 @@ function App() {
 
   return (
     <main>
+      <ScrollToTop />
+      <OfflineBanner />
       <Suspense fallback={<RouteFallback />}>
         <Switch>
           <Route exact path="/">
-            <Navbar />
-            <LandingGrid />
+            {getToken() ? (
+              <Redirect to="/leagues" />
+            ) : (
+              <>
+                <Navbar />
+                <LandingGrid />
+              </>
+            )}
           </Route>
           <Route exact path="/users">
             <Signup setUser={setUser} />

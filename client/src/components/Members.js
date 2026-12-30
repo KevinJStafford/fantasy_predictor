@@ -19,7 +19,9 @@ import {
     getCachedLeagues,
     getLeagueFromSnapshot,
     refreshUserLeagues,
+    rememberLeagueId,
     removeLeagueFromSnapshot,
+    resolvePredictionsLeagueId,
 } from '../utils/leaguesSnapshot'
 import AdminPanel from './AdminPanel'
 
@@ -154,17 +156,25 @@ function Members() {
         ))
         : []
 
-    // Get league_id from URL query params
+    // Get league_id from URL query params. If Predict opened /player with no
+    // league, restore the last league or the only joined league.
     useEffect(() => {
         const params = new URLSearchParams(location.search)
         const leagueParam = params.get('league')
         if (leagueParam && !Number.isNaN(parseInt(leagueParam, 10))) {
-            setLeagueId(parseInt(leagueParam, 10))
+            const id = parseInt(leagueParam, 10)
+            setLeagueId(id)
+            rememberLeagueId(id)
             const slug = competitionSlugFromLeagueUrl(location.search)
             if (slug) setSelectedCompetition(slug)
-        } else {
-            setLeagueId(null)
+            return
         }
+        const fallbackId = resolvePredictionsLeagueId()
+        if (fallbackId) {
+            history.replace(`/player?league=${fallbackId}`)
+            return
+        }
+        setLeagueId(null)
     }, [location.search, history])
 
     const sendToLogin = React.useCallback(() => {
@@ -293,11 +303,18 @@ function Members() {
         const cached = getCachedLeagues()
         if (cached.length) setUserLeagues(cached)
         refreshUserLeagues(authenticatedFetch)
-            .then((leagues) => setUserLeagues(leagues || []))
+            .then((leagues) => {
+                const nextLeagues = leagues || []
+                setUserLeagues(nextLeagues)
+                const params = new URLSearchParams(location.search)
+                if (params.get('league')) return
+                const fallbackId = resolvePredictionsLeagueId(nextLeagues)
+                if (fallbackId) history.replace(`/player?league=${fallbackId}`)
+            })
             .catch((err) => {
                 if (err?.auth || err?.status === 401) sendToLogin()
             })
-    }, [sessionState, sendToLogin])
+    }, [sessionState, sendToLogin, location.search, history])
 
     // Fetch league standings for current competition (all except World Cup)
     const [standingsTitle, setStandingsTitle] = useState('')

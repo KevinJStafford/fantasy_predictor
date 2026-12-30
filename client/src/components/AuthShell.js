@@ -15,7 +15,7 @@ function AuthShell({ title, subtitle, children, footer }) {
       <Navbar />
       <Box
         sx={{
-          minHeight: 'calc(100vh - 64px)',
+          minHeight: 'calc(100dvh - 64px - env(safe-area-inset-top, 0px))',
           display: 'flex',
           alignItems: 'flex-start',
           justifyContent: 'center',
