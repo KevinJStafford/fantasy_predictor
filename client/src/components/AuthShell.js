@@ -77,7 +77,7 @@ function AuthShell({ title, subtitle, children, footer }) {
                 mb: 1,
               }}
             >
-              Fantasy Predictor
+              Scoresy
             </Typography>
             <Typography
               variant="h4"

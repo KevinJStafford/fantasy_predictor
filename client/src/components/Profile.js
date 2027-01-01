@@ -344,7 +344,7 @@ function Profile() {
                         mb: 0.75,
                     }}
                 >
-                    Fantasy Predictor
+                    Scoresy
                 </Typography>
                 <Typography
                     variant="h4"

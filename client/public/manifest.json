@@ -1,6 +1,6 @@
 {
-  "short_name": "Fantasy Predictor",
-  "name": "Fantasy Predictor",
+  "short_name": "Scoresy",
+  "name": "Scoresy",
   "icons": [
     {
       "src": "favicon.ico",
@@ -57,6 +57,6 @@
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#1a472a",
+  "theme_color": "#ddf9fa",
   "background_color": "#fafafa"
 }

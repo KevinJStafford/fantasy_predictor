@@ -37,7 +37,7 @@ When a user requests a password reset, the backend can send the reset link by em
    MAIL_USE_TLS=true
    MAIL_USERNAME=your-email@gmail.com
    MAIL_PASSWORD=your-16-char-app-password
-   MAIL_DEFAULT_SENDER=Fantasy Predictor <your-email@gmail.com>
+   MAIL_DEFAULT_SENDER=Scoresy <your-email@gmail.com>
    ```
 
 ---

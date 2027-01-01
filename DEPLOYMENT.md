@@ -1,6 +1,6 @@
 # 🚀 Deployment Guide for Render
 
-This guide will help you deploy your Fantasy Predictor app to Render.
+This guide will help you deploy your Scoresy app to Render.
 
 ## Prerequisites
 

@@ -324,8 +324,8 @@ function Leagues() {
         const url = getShareLink(league.invite_code)
         shareOrCopyUrl({
             url,
-            title: `Join ${league.name} on Fantasy Predictor`,
-            text: `Join my Fantasy Predictor league with invite code ${league.invite_code}`,
+            title: `Join ${league.name} on Scoresy`,
+            text: `Join my Scoresy league with invite code ${league.invite_code}`,
         }).then((result) => {
             if (result === 'copied') {
                 setShareSnackbarMessage('Share link copied to clipboard')
@@ -505,7 +505,7 @@ function Leagues() {
                                     mb: 0.75,
                                 }}
                             >
-                                Fantasy Predictor
+                                Scoresy
                             </Typography>
                             <Typography
                                 variant="h4"
