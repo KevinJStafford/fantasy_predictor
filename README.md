@@ -1,6 +1,6 @@
-# 🏆 Fantasy Predictor
+# 🏆 Scoresy
 
-Fantasy Predictor is a web application that lets you and your friends turn match predictions into a competitive game. Create an account, spin up a private league, invite your players, and predict the scores of your favorite sports matches. Predictions are automatically scored and ranked so you can see who really knows the game.
+Scoresy is a web application that lets you and your friends turn match predictions into a competitive game. Settle it on Scoresy. Create an account, spin up a private league, invite your players, and predict the scores of your favorite sports matches. Predictions are automatically scored and ranked so you can see who really knows the game.
 
 ---
 

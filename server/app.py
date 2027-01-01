@@ -301,7 +301,7 @@ Your league "{league.name}" has fixtures in the next 24 hours and you haven't su
 
 Submit your predictions here: {link}
 
-— Fantasy Predictor
+— Scoresy
 """
                 if send_notification_email(str(lm.user.email), subject, body):
                     lm.last_missing_predictions_round = reminder_round
@@ -490,7 +490,7 @@ If you didn't request this, you can ignore this email.
 '''
     # Use SendGrid HTTP API when possible — one fast HTTP request, no SMTP connection timeout
     if 'sendgrid' in server and app.config.get('MAIL_PASSWORD'):
-        if _send_password_reset_via_sendgrid_api(to_email, from_email, from_name or 'Fantasy Predictor', subject, body, app.config['MAIL_PASSWORD']):
+        if _send_password_reset_via_sendgrid_api(to_email, from_email, from_name or 'Scoresy', subject, body, app.config['MAIL_PASSWORD']):
             return True
         # Fall back to SMTP if API fails (e.g. wrong key format)
     # SMTP path
@@ -531,7 +531,7 @@ def send_notification_email(to_email, subject, body):
     if not from_email:
         from_email = sender if '@' in sender else 'noreply@localhost'
     if 'sendgrid' in server and app.config.get('MAIL_PASSWORD'):
-        if _send_password_reset_via_sendgrid_api(to_email, from_email, from_name or 'Fantasy Predictor', subject, body, app.config['MAIL_PASSWORD']):
+        if _send_password_reset_via_sendgrid_api(to_email, from_email, from_name or 'Scoresy', subject, body, app.config['MAIL_PASSWORD']):
             return True
     port = app.config.get('MAIL_PORT', 587)
     use_tls = app.config.get('MAIL_USE_TLS', True)

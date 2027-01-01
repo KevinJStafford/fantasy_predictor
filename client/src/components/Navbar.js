@@ -24,8 +24,8 @@ function Navbar() {
     const [isLoggedIn, setIsLoggedIn] = React.useState(() => !!getToken());
     const open = Boolean(anchorEl);
     const publicUrl = process.env.PUBLIC_URL || '';
-    const logoLightUrl = `${publicUrl}/header_logo.png?v=4`;
-    const logoDarkUrl = `${publicUrl}/header_logo_dark.png?v=4`;
+    const logoLightUrl = `${publicUrl}/header_logo.png?v=6`;
+    const logoDarkUrl = `${publicUrl}/header_logo_dark.png?v=6`;
     const isDark = theme.palette.mode === 'dark';
     const showAppNav = isLoggedIn && isAppShellPath(location.pathname);
 
@@ -120,7 +120,7 @@ function Navbar() {
                 <Box
                     component={Link}
                     to={homePath}
-                    aria-label="Fantasy Predictor home"
+                    aria-label="Scoresy home"
                     sx={{
                         display: 'flex',
                         alignItems: 'center',
@@ -147,7 +147,7 @@ function Navbar() {
                             component="img"
                             className="nav_logo nav_logo--light"
                             src={logoLightUrl}
-                            alt="Fantasy Predictor"
+                            alt="Scoresy"
                             sx={{
                                 height: '100%',
                                 width: 'auto',
@@ -162,7 +162,7 @@ function Navbar() {
                             component="img"
                             className="nav_logo nav_logo--dark"
                             src={logoDarkUrl}
-                            alt="Fantasy Predictor"
+                            alt="Scoresy"
                             sx={{
                                 height: '100%',
                                 width: 'auto',

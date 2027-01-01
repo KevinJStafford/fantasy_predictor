@@ -858,7 +858,7 @@ function LineupPitch() {
                                 flexShrink: 0,
                             }}
                         >
-                            Fantasy Predictor
+                            Scoresy
                         </Button>
                     </Box>
                 </Box>

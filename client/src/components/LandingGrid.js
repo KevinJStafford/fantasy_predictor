@@ -347,10 +347,19 @@ function LandingGrid() {
                                     mb: 2.5,
                                 }}
                             >
-                                <Box component="span" sx={{ color: BRAND.primary }}>FANTASY</Box>
-                                <br />
-                                <Box component="span" sx={{ color: BRAND.accent }}>P</Box>
-                                <Box component="span" sx={{ color: BRAND.primary }}>REDICTOR</Box>
+                                <Box component="span" sx={{ color: BRAND.primary }}>SCORESY</Box>
+                            </Typography>
+                            <Typography
+                                sx={{
+                                    fontFamily: 'var(--landing-font)',
+                                    fontSize: { xs: '1.2rem', md: '1.45rem' },
+                                    fontWeight: 700,
+                                    color: 'text.primary',
+                                    letterSpacing: '-0.02em',
+                                    mb: 1.5,
+                                }}
+                            >
+                                Settle it on Scoresy
                             </Typography>
                             <Typography
                                 sx={{
@@ -757,10 +766,10 @@ function LandingGrid() {
                 }}
             >
                 <Typography sx={{ color: 'rgba(255,255,255,0.9)', fontWeight: 700, mb: 0.5 }}>
-                    Fantasy Predictor
+                    Scoresy
                 </Typography>
                 <Typography sx={{ color: 'rgba(255,255,255,0.55)', fontSize: '0.875rem' }}>
-                    Predict scores. Win your league.
+                    Settle it on Scoresy
                 </Typography>
             </Box>
         </Box>
